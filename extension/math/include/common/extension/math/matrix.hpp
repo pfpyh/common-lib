@@ -298,7 +298,7 @@ Matrix<T> operator*(const T& scalar, const Matrix<T>& rhs)
 }
 
 template <typename T>
-Matrix<T> operator/(const Matrix<T>& lhs, const Matrix<T>& rhs)
+Matrix<T> operator/(const Matrix<T>& /*lhs*/, const Matrix<T>& /*rhs*/)
 {
     throw "Not implemented";
 };
