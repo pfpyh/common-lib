@@ -22,8 +22,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 **********************************************************************/
 
-#include "math/angle.hpp"
-#include "math/matrix.hpp"
+#include "common/extension/math/angle.hpp"
+#include "common/extension/math/matrix.hpp"
 
 #include <cstdlib>
 

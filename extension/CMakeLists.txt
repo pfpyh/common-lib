@@ -1,3 +1,3 @@
-if (WIN32)
-    # add_subdirectory(ch341)
+if(COMMON_LIB_BUILD_MATH)
+    add_subdirectory(math)
 endif()
