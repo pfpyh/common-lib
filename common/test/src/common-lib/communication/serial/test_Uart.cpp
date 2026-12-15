@@ -69,7 +69,7 @@ TEST(test_Uart, open_success)
 
     // when
 #if defined(WINDOWS)
-    EXPECT_CALL(*mockHandler, Wrapper_CreateFile(_, _, _, _, _, _, _)).WillOnce(Return(nullptr));
+    EXPECT_CALL(*mockHandler, Wrapper_CreateFile(_, _, _, _, _, _, _)).WillOnce(Return(reinterpret_cast<HANDLE>(static_cast<uintptr_t>(1))));
     EXPECT_CALL(*mockHandler, Wrapper_GetCommState(_, _)).WillOnce(Return(true));
     EXPECT_CALL(*mockHandler, Wrapper_SetCommState(_, _)).WillOnce(Return(true));
     EXPECT_CALL(*mockHandler, Wrapper_SetCommTimeouts(_, _)).WillOnce(Return(true));
@@ -99,7 +99,7 @@ TEST(test_Uart, open_success_without_close)
 
     // when
 #if defined(WINDOWS)
-    EXPECT_CALL(*mockHandler, Wrapper_CreateFile(_, _, _, _, _, _, _)).WillOnce(Return(nullptr));
+    EXPECT_CALL(*mockHandler, Wrapper_CreateFile(_, _, _, _, _, _, _)).WillOnce(Return(reinterpret_cast<HANDLE>(static_cast<uintptr_t>(1))));
     EXPECT_CALL(*mockHandler, Wrapper_GetCommState(_, _)).WillOnce(Return(true));
     EXPECT_CALL(*mockHandler, Wrapper_SetCommState(_, _)).WillOnce(Return(true));
     EXPECT_CALL(*mockHandler, Wrapper_SetCommTimeouts(_, _)).WillOnce(Return(true));
@@ -131,7 +131,7 @@ TEST(test_Uart, open_double)
 
     // when & then
 #if defined(WINDOWS)
-    EXPECT_CALL(*mockHandler, Wrapper_CreateFile(_, _, _, _, _, _, _)).WillOnce(Return(nullptr));
+    EXPECT_CALL(*mockHandler, Wrapper_CreateFile(_, _, _, _, _, _, _)).WillOnce(Return(reinterpret_cast<HANDLE>(static_cast<uintptr_t>(1))));
     EXPECT_CALL(*mockHandler, Wrapper_GetCommState(_, _)).WillOnce(Return(true));
     EXPECT_CALL(*mockHandler, Wrapper_SetCommState(_, _)).WillOnce(Return(true));
     EXPECT_CALL(*mockHandler, Wrapper_SetCommTimeouts(_, _)).WillOnce(Return(true));
@@ -166,7 +166,7 @@ TEST(test_Uart, read_success)
 
     // when
 #if defined(WINDOWS)
-    EXPECT_CALL(*mockHandler, Wrapper_CreateFile(_, _, _, _, _, _, _)).WillOnce(Return(nullptr));
+    EXPECT_CALL(*mockHandler, Wrapper_CreateFile(_, _, _, _, _, _, _)).WillOnce(Return(reinterpret_cast<HANDLE>(static_cast<uintptr_t>(1))));
     EXPECT_CALL(*mockHandler, Wrapper_GetCommState(_, _)).WillOnce(Return(true));
     EXPECT_CALL(*mockHandler, Wrapper_SetCommState(_, _)).WillOnce(Return(true));
     EXPECT_CALL(*mockHandler, Wrapper_SetCommTimeouts(_, _)).WillOnce(Return(true));
@@ -182,8 +182,9 @@ TEST(test_Uart, read_success)
                                  LPDWORD lpNumberOfBytesWritten,
                                  LPOVERLAPPED lpOverlapped) -> bool {
             static size_t index = 0;
-            if(index == 4) { return false; }
+            if(index == 4) { *lpNumberOfBytesWritten = 0; return false; }
             *reinterpret_cast<char*>(lpBuffer) = input[index++];
+            *lpNumberOfBytesWritten = 1;
             return true;
     });
 #elif defined(LINUX)
@@ -254,7 +255,7 @@ TEST(test_Uart, readline_success)
 
     // when
 #if defined(WINDOWS)
-    EXPECT_CALL(*mockHandler, Wrapper_CreateFile(_, _, _, _, _, _, _)).WillOnce(Return(nullptr));
+    EXPECT_CALL(*mockHandler, Wrapper_CreateFile(_, _, _, _, _, _, _)).WillOnce(Return(reinterpret_cast<HANDLE>(static_cast<uintptr_t>(1))));
     EXPECT_CALL(*mockHandler, Wrapper_GetCommState(_, _)).WillOnce(Return(true));
     EXPECT_CALL(*mockHandler, Wrapper_SetCommState(_, _)).WillOnce(Return(true));
     EXPECT_CALL(*mockHandler, Wrapper_SetCommTimeouts(_, _)).WillOnce(Return(true));
@@ -270,8 +271,9 @@ TEST(test_Uart, readline_success)
                                  LPDWORD lpNumberOfBytesWritten,
                                  LPOVERLAPPED lpOverlapped) -> bool {
             static size_t index = 0;
-            if(index == 4) { return false; }
+            if(index == 4) { *lpNumberOfBytesWritten = 0; return false; }
             *reinterpret_cast<char*>(lpBuffer) = input[index++];
+            *lpNumberOfBytesWritten = 1;
             return true;
     });
 #elif defined(LINUX)
@@ -331,7 +333,7 @@ TEST(test_Uart, write_success)
 
     // when
     #if defined(WINDOWS)
-        EXPECT_CALL(*mockHandler, Wrapper_CreateFile(_, _, _, _, _, _, _)).WillOnce(Return(nullptr));
+        EXPECT_CALL(*mockHandler, Wrapper_CreateFile(_, _, _, _, _, _, _)).WillOnce(Return(reinterpret_cast<HANDLE>(static_cast<uintptr_t>(1))));
         EXPECT_CALL(*mockHandler, Wrapper_GetCommState(_, _)).WillOnce(Return(true));
         EXPECT_CALL(*mockHandler, Wrapper_SetCommState(_, _)).WillOnce(Return(true));
         EXPECT_CALL(*mockHandler, Wrapper_SetCommTimeouts(_, _)).WillOnce(Return(true));
