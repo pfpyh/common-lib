@@ -182,7 +182,7 @@ TEST(test_Uart, read_success)
                                  LPDWORD lpNumberOfBytesWritten,
                                  LPOVERLAPPED lpOverlapped) -> bool {
             static size_t index = 0;
-            if(index == 4) { *lpNumberOfBytesWritten = 0; return false; }
+            if(index == 4) { *lpNumberOfBytesWritten = 0; return true; } // timeout: success with no data
             *reinterpret_cast<char*>(lpBuffer) = input[index++];
             *lpNumberOfBytesWritten = 1;
             return true;
@@ -271,7 +271,7 @@ TEST(test_Uart, readline_success)
                                  LPDWORD lpNumberOfBytesWritten,
                                  LPOVERLAPPED lpOverlapped) -> bool {
             static size_t index = 0;
-            if(index == 4) { *lpNumberOfBytesWritten = 0; return false; }
+            if(index == 4) { *lpNumberOfBytesWritten = 0; return true; } // timeout: success with no data
             *reinterpret_cast<char*>(lpBuffer) = input[index++];
             *lpNumberOfBytesWritten = 1;
             return true;
