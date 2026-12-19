@@ -26,6 +26,8 @@ SOFTWARE.
 #include "common/Logger.hpp"
 
 #include <array>
+#include <cstdio>
+#include <cstdlib>
 
 namespace common::communication
 {
@@ -144,7 +146,8 @@ public :
             if(_isOpen)
             {
                 _ERROR_("Serial is not closed");
-                assert(false && "Serial is not closed");
+                std::fprintf(stderr, "Serial is not closed\n");
+                std::abort();
             }
         }
     }
@@ -157,7 +160,8 @@ public :
             if constexpr (STRICT_MODE_ENABLED)
             {
                 _ERROR_("Serial double open is not allow");
-                assert(false && "Serial double open is not allow");
+                std::fprintf(stderr, "Serial double open is not allow\n");
+                std::abort();
             }
             else
             {
@@ -272,7 +276,8 @@ public :
             if(!_isOpen)
             {
                 _ERROR_("Serial is not opened");
-                assert(false && "Serial is not opened");
+                std::fprintf(stderr, "Serial is not opened\n");
+                std::abort();
             }
         }
 
@@ -283,7 +288,7 @@ public :
         while(true)
         {
             if (!_handler->Wrapper_ReadFile(_handle, &ch, 1, &bytesRead, nullptr)) { break; }
-            if (bytesRead > 0) 
+            if (bytesRead == 0) { break; } // timeout: no data
             {
                 if(readSize < size) { buffer[readSize++] = ch; }
                 else { break; } // buffer is full
@@ -311,7 +316,8 @@ public :
             if(!_isOpen)
             {
                 _ERROR_("Serial is not opened");
-                assert(false && "Serial is not opened");
+                std::fprintf(stderr, "Serial is not opened\n");
+                std::abort();
             }
         }
 
@@ -325,7 +331,7 @@ public :
         while (true) 
         {
             if (!_handler->Wrapper_ReadFile(_handle, &ch, 1, &bytesRead, nullptr)) { break; }
-            if (bytesRead > 0) 
+            if (bytesRead == 0) { break; } // timeout: no data
             {
                 if(endIdx < end.length() && ch == end[endIdx])
                 {
@@ -392,7 +398,8 @@ public :
             if(!_isOpen)
             {
                 _ERROR_("Serial is not opened");
-                assert(false && "Serial is not opened");
+                std::fprintf(stderr, "Serial is not opened\n");
+                std::abort();
             }
         }
 
