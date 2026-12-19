@@ -62,7 +62,7 @@ auto Euler::to_quaternion() noexcept -> Quaternion
     return q;
 };
 
-auto Euler::to_matrix() noexcept -> Matrix<double>
+auto Euler::to_matrix() -> Matrix<double>
 {
     Matrix<double> m(3, 1);
     m[0][0] = _roll;
@@ -147,7 +147,7 @@ auto Quaternion::to_euler() noexcept -> Euler
     return e;
 };
 
-auto Quaternion::to_matrix() noexcept -> Matrix<double>
+auto Quaternion::to_matrix() -> Matrix<double>
 {
     Matrix<double> m(4, 1);
     m[0][0] = _w;

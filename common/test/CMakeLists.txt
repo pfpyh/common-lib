@@ -34,6 +34,17 @@ target_link_libraries(${TARGET_NAME}
                       PRIVATE 
                       ${DEPENDENCIES})
 
+if(COMMON_LIB_BUILD_MATH)
+    # math target is defined under extension/, added after common/;
+    # link by name and add its public include root directly.
+    target_include_directories(${TARGET_NAME}
+                               PRIVATE
+                               ${CMAKE_CURRENT_SOURCE_DIR}/../../extension/math/include)
+    target_link_libraries(${TARGET_NAME}
+                          PRIVATE
+                          common-math-lib)
+endif()
+
 if(NOT CMAKE_CROSSCOMPILING)
     include(GoogleTest)
     gtest_discover_tests(${TARGET_NAME}) 
