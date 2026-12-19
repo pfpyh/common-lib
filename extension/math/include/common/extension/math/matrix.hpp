@@ -87,15 +87,11 @@ public :
         : Matrix(size, size) {}
 
     Matrix(const int32_t size, const T mat[][4])
-        : Matrix(size, size, mat)
+        : Matrix(size, size)
     {
-        _mat = new T * [_row];
         for (int32_t row = 0; row < _row; ++row)
-        {
-            _mat[row] = new T[_col];
             for (int32_t col = 0; col < _col; ++col)
                 _mat[row][col] = mat[row][col];
-        };
     }
 
     Matrix(const Matrix& mat)
@@ -111,20 +107,14 @@ public :
     }
 
     Matrix(Matrix&& mat) noexcept
-        : _row(mat._row), _col(mat._col)
+        : _mat(mat._mat), _row(mat._row), _col(mat._col)
     {
-        _mat = new T * [_row];
-        for (int32_t row = 0; row < _row; ++row)
-        {
-            _mat[row] = new T[_col];
-            for (int32_t col = 0; col < _col; ++col)
-                _mat[row][col] = std::move(mat[row][col]);
-        };
+        mat._mat = nullptr;
     }
 
     ~Matrix()
     {
-        if (_row > 0)
+        if (_mat != nullptr)
         {
             for (int32_t row = 0; row < _row; ++row)
                 delete[] _mat[row];
@@ -135,14 +125,18 @@ public :
 public :
     T* operator[](const int32_t row) { return _mat[row]; };
     const T* operator[](const int32_t row) const { return _mat[row]; };
-    Matrix operator=(const Matrix& mat)
+    Matrix& operator=(const Matrix& mat)
     {
         if (_col != mat._col || _row != mat._row)
             throw std::out_of_range("Matrix size not matched.");
 
-        traversal([this, &mat](const int32_t row, const int32_t col) {
-            _mat[row][col] = mat[row][col];
-        });
+        if (this != &mat)
+        {
+            traversal([this, &mat](const int32_t row, const int32_t col) {
+                _mat[row][col] = mat[row][col];
+            });
+        }
+        return *this;
     };
 
     auto print() -> void
@@ -217,8 +211,10 @@ Matrix<T> operator*(const Matrix<T>& lhs, const T& scalar);
 template <typename T>
 Matrix<T> operator*(const T& scalar, const Matrix<T>& rhs);
 
+// Matrix/matrix division is ambiguous (left vs right division), so it is
+// intentionally not provided. Use lhs * rhs.inverse() explicitly.
 template <typename T>
-Matrix<T> operator/(const Matrix<T>& lhs, const Matrix<T>& rhs);
+Matrix<T> operator/(const Matrix<T>& lhs, const Matrix<T>& rhs) = delete;
 
 template <typename T>
 Matrix<T> operator/(const Matrix<T>& lhs, const T& scalar);
@@ -280,7 +276,7 @@ Matrix<T> operator*(const Matrix<T>& lhs, const Matrix<T>& rhs)
 template <typename T>
 Matrix<T> operator*(const Matrix<T>& lhs, const T& scalar)
 {
-    Matrix<T> rtn(lhs._col, lhs._mat);
+    Matrix<T> rtn(lhs);
     lhs.traversal([&rtn, &scalar](const int32_t row, const int32_t col, const T& value) {
         rtn[row][col] = value * scalar;
     });
@@ -290,18 +286,12 @@ Matrix<T> operator*(const Matrix<T>& lhs, const T& scalar)
 template <typename T>
 Matrix<T> operator*(const T& scalar, const Matrix<T>& rhs)
 {
-    Matrix<T> rtn(rhs._col, rhs._row);
+    Matrix<T> rtn(rhs);
     rhs.traversal([&rtn, &scalar](const int32_t row, const int32_t col, const T& value) {
         rtn[row][col] = value * scalar;
     });
     return rtn;
 }
-
-template <typename T>
-Matrix<T> operator/(const Matrix<T>& /*lhs*/, const Matrix<T>& /*rhs*/)
-{
-    throw "Not implemented";
-};
 
 template <typename T>
 Matrix<T> operator/(const Matrix<T>& lhs, const T& scalar)
@@ -422,14 +412,8 @@ auto inverse(const Matrix<T>& mat) -> Matrix<T>
 #if defined(MATH_EXCEPTION_ENABLE)
         throw std::out_of_range("Has no inverse");
 #else
-        return (*this);
+        return mat;
 #endif
-    }
-    else if (determinate == 1)
-    {
-        Matrix<T> rnt(mat);
-        rnt[0][0] = 1;
-        return rnt;
     }
     else
     {
