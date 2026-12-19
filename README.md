@@ -18,7 +18,7 @@ Common utility library for personal project.
 - **Communication** — Event system, message passing, socket and UART serial communication
 - **Async** — Asio-based asynchronous TCP/UDP, event broker and transport
 - **Lifecycle** — Application and resource lifecycle management
-- **Extensions** — CH341 USB-Serial bridge driver wrapper, math utilities (angles, matrices, filters)
+- **Math extension** — Angles, matrices and filters, built as the separate `common-math-lib` target (`common::math`)
 
 ## Third-party Libraries
 
@@ -39,6 +39,7 @@ cmake --build build
 | Option | Default | Description |
 |---|---|---|
 | `COMMON_LIB_BUILD_TESTING` | `ON` | Build unit tests |
+| `COMMON_LIB_BUILD_MATH` | `ON` | Build the math extension (`common-math-lib`) |
 | `COMMON_LIB_STRICT_MODE` | `ON` | Enable strict compiler warnings |
 | `EVENT_THREADS` | `4` | Number of threads used by EventBus |
 | `ENABLE_COVERAGE` | `OFF` | Enable code coverage reporting |

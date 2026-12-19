@@ -26,8 +26,8 @@ SOFTWARE.
 
 #include "common/CommonHeader.hpp"
 
-#include "math/matrix.hpp"
-#include "math/angle.hpp"
+#include "common/extension/math/matrix.hpp"
+#include "common/extension/math/angle.hpp"
 
 #include <stdint.h>
 

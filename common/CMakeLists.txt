@@ -21,23 +21,6 @@ if (WIN32)
         find_package(Python3 COMPONENTS Interpreter Development)
     endif()
 
-    set(CH341_BASE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/libs/CH341)
-    if(CMAKE_SIZEOF_VOID_P EQUAL 8)
-        # 64-bit build
-        if(CMAKE_SYSTEM_PROCESSOR MATCHES "ARM64|aarch64")
-            set(CH341_LIB_DIR ${CH341_BASE_PATH}/arm64)
-            set(CH341_LIB_NAME CH341DLLA64.LIB)
-        else()
-            set(CH341_LIB_DIR ${CH341_BASE_PATH}/amd64)
-            set(CH341_LIB_NAME CH341DLLA64.LIB)
-        endif()
-    else()
-        # 32-bit build
-        set(CH341_LIB_DIR ${CH341_BASE_PATH}/i386)
-        set(CH341_LIB_NAME CH341DLL.LIB)
-    endif()
-
-    set(CH341_LIBRARY ${CH341_LIB_DIR}/${CH341_LIB_NAME})
 elseif (UNIX)
     add_compile_options(-Wall -Wextra -Wpedantic -Werror)
 
@@ -53,7 +36,6 @@ set(INCLUDES ${CMAKE_CURRENT_LIST_DIR}/include
 set(LINKS ${CMAKE_CURRENT_BINARY_DIR}
           ${CMAKE_CURRENT_BINARY_DIR}/Debug
           ${CMAKE_CURRENT_BINARY_DIR}/Release
-          ${CH341_LIB_DIR}
           ${LINKS})
 
 set(DEPENDENCIES FlatBuffers)
@@ -110,17 +92,6 @@ if(PYTHON_BUILD)
                                PRIVATE EVENT_THREADS=${EVENT_THREADS})
 endif()
 ###########################################################################
-
-if(WIN32)
-    file(GLOB CH341_DLLS "${CH341_LIB_DIR}/*.dll")
-    foreach(DLL_FILE ${CH341_DLLS})
-        add_custom_command(TARGET ${TARGET_NAME} POST_BUILD
-                           COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                           ${DLL_FILE}
-                           ${CMAKE_BINARY_DIR}/bin/$<CONFIG>/
-                           COMMENT "Copying CH341 DLL to bin/$<CONFIG>/")
-    endforeach()
-endif()
 
 if(COMMON_LIB_BUILD_TESTING)
     add_subdirectory(test)
