@@ -170,11 +170,9 @@ public :
         );
         return std::static_pointer_cast<Derived>(instance);
 #else
-        static std::shared_ptr<Derived> instance;
-        if (instance == nullptr)
-        {
-            instance = std::make_shared<Derived>();
-        }
+        // Meyers singleton: function-local static initialization is
+        // thread-safe (C++11) and gives exactly one instance.
+        static const std::shared_ptr<Derived> instance = std::make_shared<Derived>();
         return instance;
 #endif
     }
