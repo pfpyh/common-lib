@@ -24,8 +24,11 @@ SOFTWARE.
 
 #pragma once
 
+#include "common/Exception.hpp"
+
 #include <queue>
 #include <stdint.h>
+#include <utility>
 
 namespace common
 {
@@ -39,13 +42,15 @@ private :
 
 public :
     auto front() -> const _tp&
-    { 
-        return _q.front(); 
+    {
+        if(_q.empty()) { throw OutOfRangeException("SizedQueue::front on empty queue"); }
+        return _q.front();
     }
 
     auto back() -> const _tp&
-    { 
-        return _q.back(); 
+    {
+        if(_q.empty()) { throw OutOfRangeException("SizedQueue::back on empty queue"); }
+        return _q.back();
     }
 
     auto empty() -> bool { return _q.empty(); }
@@ -53,12 +58,16 @@ public :
 
     auto push_back(const _tp& x) -> void { emplace_back(x); }
     auto push_back(_tp&& x) -> void { emplace_back(std::move(x)); }
-    template <typename ...Args> auto push_back(Args&&... args) -> void { emplace_back(args...); }
-    template <typename ...Args> auto emplace_back(Args&&... args) -> void { 
+    template <typename ...Args> auto push_back(Args&&... args) -> void { emplace_back(std::forward<Args>(args)...); }
+    template <typename ...Args> auto emplace_back(Args&&... args) -> void {
         if(_q.size() == _size) { _q.pop(); }
-        _q.emplace(args...); 
+        _q.emplace(std::forward<Args>(args)...);
     }
 
-    auto pop_front() -> void { _q.pop(); }
+    auto pop_front() -> void
+    {
+        if(_q.empty()) { throw OutOfRangeException("SizedQueue::pop_front on empty queue"); }
+        _q.pop();
+    }
 };
 } // namespace common
