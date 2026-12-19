@@ -43,6 +43,14 @@ if(COMMON_LIB_BUILD_MATH)
     target_link_libraries(${TARGET_NAME}
                           PRIVATE
                           common-math-lib)
+    if(WIN32)
+        # common-math-lib is a shared library; place its DLL next to the
+        # test executable so it can start (gtest_discover_tests runs it).
+        add_custom_command(TARGET ${TARGET_NAME} POST_BUILD
+                           COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                                   $<TARGET_FILE:common-math-lib>
+                                   $<TARGET_FILE_DIR:${TARGET_NAME}>)
+    endif()
 endif()
 
 if(NOT CMAKE_CROSSCOMPILING)
