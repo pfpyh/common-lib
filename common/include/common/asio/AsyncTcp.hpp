@@ -67,6 +67,10 @@ public :
      *
      * @note If the socket is already connected, the call is silently ignored.
      * @note Must not be called on a socket created by accept; its _conn is empty.
+     * @note The socket keeps itself alive until the connect completes, so
+     *       releasing the shared_ptr right after connect() is safe; the
+     *       completion callback still runs. Keep a reference (e.g. captured
+     *       in the callback) if the socket must outlive the callback.
      */
     virtual auto connect(onConnect onConnectHandler, onError onErrorHandler = nullptr) -> void = 0;
 
@@ -87,6 +91,10 @@ public :
      * guaranteeing message boundaries. The loop stops on any error.
      *
      * @note Do not call receive more than once on the same socket.
+     * @note The receive loop does not keep the socket alive: the caller
+     *       must hold the shared_ptr for as long as it wants to receive.
+     *       Releasing the last reference (or disconnect()) ends the loop
+     *       silently, without invoking onErrorHandler.
      */
     virtual auto receive(onReceive onReceiveHandler, onError onErrorHandler = nullptr) -> void = 0;
 
@@ -136,6 +144,9 @@ public :
      *
      * @note The loop runs until stop() is called or IOContext is stopped.
      * @note Do not call listen() more than once on the same instance.
+     * @note The accept loop does not keep the listener alive: releasing
+     *       the last shared_ptr destroys the listener and closes the
+     *       port, even without stop().
      */
     virtual auto listen(onAccept onAcceptHandler) noexcept -> void = 0;
 

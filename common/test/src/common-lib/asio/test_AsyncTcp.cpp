@@ -28,9 +28,16 @@ SOFTWARE.
 #include "common/asio/AsyncTcp.hpp"
 #include "common/Logger.hpp"
 
+#include <asio/connect.hpp>
+#include <asio/ip/tcp.hpp>
+#include <asio/write.hpp>
+
 #include <atomic>
 #include <chrono>
+#include <future>
+#include <mutex>
 #include <numeric>
+#include <thread>
 
 namespace common::asio::test
 {
@@ -43,6 +50,18 @@ communication::Connection makeConn(uint32_t port)
     conn._address  = "127.0.0.1";
     conn._port     = port;
     return conn;
+}
+
+template<typename Predicate>
+bool waitUntil(Predicate pred, std::chrono::milliseconds timeout = std::chrono::seconds(2))
+{
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    while(std::chrono::steady_clock::now() < deadline)
+    {
+        if(pred()) { return true; }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return pred();
 }
 } // namespace
 
@@ -255,5 +274,246 @@ TEST_F(test_AsyncTcp, double_connect_is_ignored)
     EXPECT_EQ(connectCount->load(), 1);
 
     listener->stop();
+}
+
+// COMMO-51: the receive loop must not keep the socket alive. Releasing
+// the last reference while a header read is pending destroys the socket
+// and neither callback fires afterwards.
+TEST_F(test_AsyncTcp, receive_release_destroys_socket_without_error)
+{
+    const auto conn = makeConn(31010);
+
+    auto receiveCount = std::make_shared<std::atomic<int>>(0);
+    auto errorCount   = std::make_shared<std::atomic<int>>(0);
+    auto accepted     = std::make_shared<std::promise<std::shared_ptr<AsyncTcpSocket>>>();
+    auto acceptedFuture = accepted->get_future();
+    auto promiseSet   = std::make_shared<std::atomic<bool>>(false);
+
+    auto listener = AsyncTcpListener::create(conn);
+    listener->listen([accepted, promiseSet, receiveCount, errorCount]
+                     (std::shared_ptr<AsyncTcpSocket> client) {
+        // Deliberately do not capture client in the receive callbacks:
+        // only the reference handed to the test keeps the socket alive.
+        client->receive(
+            [receiveCount](const std::vector<uint8_t>&) { receiveCount->fetch_add(1); },
+            [errorCount](const auto&) { errorCount->fetch_add(1); });
+        if(!promiseSet->exchange(true)) { accepted->set_value(client); }
+    });
+
+    auto clientSocket = AsyncTcpSocket::create(conn);
+    auto connectPromise = std::make_shared<std::promise<void>>();
+    auto connectFuture  = connectPromise->get_future();
+    clientSocket->connect([connectPromise]() { connectPromise->set_value(); });
+    connectFuture.wait();
+
+    auto serverSocket = acceptedFuture.get();
+    std::weak_ptr<AsyncTcpSocket> weakServer = serverSocket;
+    serverSocket.reset();
+
+    EXPECT_TRUE(waitUntil([&weakServer]() { return weakServer.expired(); }))
+        << "receive loop kept the socket alive after the last reference was released";
+
+    clientSocket->send({0x01, 0x02, 0x03});
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    EXPECT_EQ(receiveCount->load(), 0);
+    EXPECT_EQ(errorCount->load(), 0);
+
+    listener->stop();
+}
+
+// COMMO-51: same as above, but released while a payload read is pending
+// (header already consumed, payload incomplete).
+TEST_F(test_AsyncTcp, receive_release_during_payload_destroys_socket_without_error)
+{
+    const auto conn = makeConn(31011);
+
+    auto receiveCount = std::make_shared<std::atomic<int>>(0);
+    auto errorCount   = std::make_shared<std::atomic<int>>(0);
+    auto accepted     = std::make_shared<std::promise<std::shared_ptr<AsyncTcpSocket>>>();
+    auto acceptedFuture = accepted->get_future();
+    auto promiseSet   = std::make_shared<std::atomic<bool>>(false);
+
+    auto listener = AsyncTcpListener::create(conn);
+    listener->listen([accepted, promiseSet, receiveCount, errorCount]
+                     (std::shared_ptr<AsyncTcpSocket> client) {
+        client->receive(
+            [receiveCount](const std::vector<uint8_t>&) { receiveCount->fetch_add(1); },
+            [errorCount](const auto&) { errorCount->fetch_add(1); });
+        if(!promiseSet->exchange(true)) { accepted->set_value(client); }
+    });
+
+    // Raw peer: send a header declaring 10 payload bytes, then only 2.
+    ::asio::ip::tcp::socket raw(IOContext::get_instance()->get_context());
+    ::asio::connect(raw, ::asio::ip::tcp::resolver(IOContext::get_instance()->get_context())
+                             .resolve(conn._address, std::to_string(conn._port)));
+    const std::vector<uint8_t> partial = {10, 0, 0, 0, 0xAA, 0xBB};
+    ::asio::write(raw, ::asio::buffer(partial));
+
+    auto serverSocket = acceptedFuture.get();
+    // Give the header read time to complete so the payload read is pending.
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
+    std::weak_ptr<AsyncTcpSocket> weakServer = serverSocket;
+    serverSocket.reset();
+
+    EXPECT_TRUE(waitUntil([&weakServer]() { return weakServer.expired(); }))
+        << "payload read kept the socket alive after the last reference was released";
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    EXPECT_EQ(receiveCount->load(), 0);
+    EXPECT_EQ(errorCount->load(), 0);
+
+    raw.close();
+    listener->stop();
+}
+
+// COMMO-51: disconnect() cancelling a pending receive is a deliberate
+// shutdown and must not invoke onError (header phase).
+TEST_F(test_AsyncTcp, disconnect_during_receive_does_not_call_on_error)
+{
+    const auto conn = makeConn(31012);
+
+    auto errorCount = std::make_shared<std::atomic<int>>(0);
+    auto accepted   = std::make_shared<std::promise<std::shared_ptr<AsyncTcpSocket>>>();
+    auto acceptedFuture = accepted->get_future();
+    auto promiseSet = std::make_shared<std::atomic<bool>>(false);
+
+    auto listener = AsyncTcpListener::create(conn);
+    listener->listen([accepted, promiseSet, errorCount]
+                     (std::shared_ptr<AsyncTcpSocket> client) {
+        client->receive(
+            [](const std::vector<uint8_t>&) {},
+            [errorCount](const auto&) { errorCount->fetch_add(1); });
+        if(!promiseSet->exchange(true)) { accepted->set_value(client); }
+    });
+
+    auto clientSocket = AsyncTcpSocket::create(conn);
+    auto connectPromise = std::make_shared<std::promise<void>>();
+    auto connectFuture  = connectPromise->get_future();
+    clientSocket->connect([connectPromise]() { connectPromise->set_value(); });
+    connectFuture.wait();
+
+    auto serverSocket = acceptedFuture.get();
+    serverSocket->disconnect();
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    EXPECT_EQ(errorCount->load(), 0);
+
+    listener->stop();
+}
+
+// COMMO-51: disconnect() during the payload phase is silent as well.
+TEST_F(test_AsyncTcp, disconnect_during_payload_does_not_call_on_error)
+{
+    const auto conn = makeConn(31013);
+
+    auto errorCount = std::make_shared<std::atomic<int>>(0);
+    auto accepted   = std::make_shared<std::promise<std::shared_ptr<AsyncTcpSocket>>>();
+    auto acceptedFuture = accepted->get_future();
+    auto promiseSet = std::make_shared<std::atomic<bool>>(false);
+
+    auto listener = AsyncTcpListener::create(conn);
+    listener->listen([accepted, promiseSet, errorCount]
+                     (std::shared_ptr<AsyncTcpSocket> client) {
+        client->receive(
+            [](const std::vector<uint8_t>&) {},
+            [errorCount](const auto&) { errorCount->fetch_add(1); });
+        if(!promiseSet->exchange(true)) { accepted->set_value(client); }
+    });
+
+    ::asio::ip::tcp::socket raw(IOContext::get_instance()->get_context());
+    ::asio::connect(raw, ::asio::ip::tcp::resolver(IOContext::get_instance()->get_context())
+                             .resolve(conn._address, std::to_string(conn._port)));
+    const std::vector<uint8_t> partial = {10, 0, 0, 0, 0xAA, 0xBB};
+    ::asio::write(raw, ::asio::buffer(partial));
+
+    auto serverSocket = acceptedFuture.get();
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    serverSocket->disconnect();
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    EXPECT_EQ(errorCount->load(), 0);
+
+    raw.close();
+    listener->stop();
+}
+
+// COMMO-51: connect is one-shot, so the socket keeps itself alive until
+// the completion callback has run even if the caller releases its
+// reference immediately after connect().
+TEST_F(test_AsyncTcp, connect_release_before_completion_still_calls_back)
+{
+    const auto conn = makeConn(31014);
+
+    auto listener = AsyncTcpListener::create(conn);
+    listener->listen([](std::shared_ptr<AsyncTcpSocket>) {});
+
+    auto connectCount = std::make_shared<std::atomic<int>>(0);
+    auto errorCount   = std::make_shared<std::atomic<int>>(0);
+
+    auto clientSocket = AsyncTcpSocket::create(conn);
+    std::weak_ptr<AsyncTcpSocket> weakClient = clientSocket;
+    // The callbacks deliberately do not capture clientSocket.
+    clientSocket->connect(
+        [connectCount]() { connectCount->fetch_add(1); },
+        [errorCount](const auto&) { errorCount->fetch_add(1); });
+    clientSocket.reset();
+
+    EXPECT_TRUE(waitUntil([connectCount]() { return connectCount->load() == 1; }));
+    EXPECT_EQ(errorCount->load(), 0);
+    // After the callback, nothing keeps the socket alive any more.
+    EXPECT_TRUE(waitUntil([&weakClient]() { return weakClient.expired(); }));
+
+    listener->stop();
+}
+
+TEST_F(test_AsyncTcp, connect_error_release_before_completion_still_calls_back)
+{
+    const auto conn = makeConn(31015); // nothing listens here
+
+    auto connectCount = std::make_shared<std::atomic<int>>(0);
+    auto errorCount   = std::make_shared<std::atomic<int>>(0);
+
+    auto clientSocket = AsyncTcpSocket::create(conn);
+    std::weak_ptr<AsyncTcpSocket> weakClient = clientSocket;
+    clientSocket->connect(
+        [connectCount]() { connectCount->fetch_add(1); },
+        [errorCount](const auto&) { errorCount->fetch_add(1); });
+    clientSocket.reset();
+
+    EXPECT_TRUE(waitUntil([errorCount]() { return errorCount->load() == 1; }));
+    EXPECT_EQ(connectCount->load(), 0);
+    EXPECT_TRUE(waitUntil([&weakClient]() { return weakClient.expired(); }));
+}
+
+// COMMO-51: the accept loop must not keep the listener alive. Releasing
+// the last reference without stop() destroys the listener, closes the
+// port, and later connection attempts are refused.
+TEST_F(test_AsyncTcp, listener_release_without_stop_closes_port)
+{
+    const auto conn = makeConn(31016);
+
+    auto acceptCount = std::make_shared<std::atomic<int>>(0);
+
+    auto listener = AsyncTcpListener::create(conn);
+    std::weak_ptr<AsyncTcpListener> weakListener = listener;
+    listener->listen([acceptCount](std::shared_ptr<AsyncTcpSocket>) {
+        acceptCount->fetch_add(1);
+    });
+    listener.reset(); // no stop()
+
+    EXPECT_TRUE(waitUntil([&weakListener]() { return weakListener.expired(); }))
+        << "accept loop kept the listener alive after the last reference was released";
+
+    auto connectCount = std::make_shared<std::atomic<int>>(0);
+    auto errorCount   = std::make_shared<std::atomic<int>>(0);
+    auto clientSocket = AsyncTcpSocket::create(conn);
+    clientSocket->connect(
+        [connectCount]() { connectCount->fetch_add(1); },
+        [errorCount](const auto&) { errorCount->fetch_add(1); });
+
+    EXPECT_TRUE(waitUntil([errorCount]() { return errorCount->load() == 1; }));
+    EXPECT_EQ(connectCount->load(), 0);
+    EXPECT_EQ(acceptCount->load(), 0);
 }
 } // namespace common::asio::test
