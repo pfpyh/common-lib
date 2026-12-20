@@ -95,7 +95,6 @@ TEST(test_Uart, open_success_without_close)
 
     // given
     auto mockHandler = std::make_unique<MockSerialHandler>();
-    testing::Mock::AllowLeak(mockHandler.get());
 
     // when
 #if defined(WINDOWS)
@@ -119,6 +118,8 @@ TEST(test_Uart, open_success_without_close)
 #if STRICT_MODE_ENABLED
     ASSERT_DEATH({ delete serial; }, "Serial is not closed");
 #endif
+    serial->close();
+    delete serial;
 }
 
 TEST(test_Uart, open_double)
@@ -127,7 +128,6 @@ TEST(test_Uart, open_double)
 
     // given
     auto mockHandler = std::make_unique<MockSerialHandler>();
-    testing::Mock::AllowLeak(mockHandler.get());
 
     // when & then
 #if defined(WINDOWS)
@@ -152,6 +152,8 @@ TEST(test_Uart, open_double)
 #else
     ASSERT_FALSE(serial->open());
 #endif
+    serial->close();
+    delete serial;
 }
 
 TEST(test_Uart, read_success)
