@@ -31,6 +31,16 @@ TEST(test_SizedQueue, move_only_type)
     ASSERT_EQ(*queue.back(), 9);
 }
 
+TEST(test_SizedQueue, variadic_push_back_forwards_move_only_argument)
+{
+    // shared_ptr is constructible from unique_ptr&&, so this selects the
+    // variadic push_back overload and exercises argument forwarding.
+    SizedQueue<std::shared_ptr<int>, 2> queue;
+    queue.push_back(std::make_unique<int>(42));
+    ASSERT_EQ(queue.size(), 1u);
+    ASSERT_EQ(*queue.front(), 42);
+}
+
 TEST(test_SizedQueue, empty_access_throws)
 {
     SizedQueue<int, 3> queue;
