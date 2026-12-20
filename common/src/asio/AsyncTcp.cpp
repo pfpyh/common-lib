@@ -2,7 +2,6 @@
 #include "common/asio/IOContext.hpp"
 
 #include <asio/ip/tcp.hpp>
-#include <asio/read.hpp>
 #include <asio/write.hpp>
 #include <asio/connect.hpp>
 
@@ -70,6 +69,32 @@ public :
         _connected.store(false);
     }
 
+private :
+    // Exact-read built from single async_read_some steps instead of the
+    // composed asio::async_read: a composed operation would start the next
+    // partial read through its reference to _socket without running our
+    // handler, so it could touch a destroyed (or disconnected) socket.
+    // Here every step goes through the weak_ptr/is_open guard first.
+    template <typename Buffer, typename Handler>
+    auto readExactly(std::shared_ptr<Buffer> buffer, std::size_t offset, Handler&& handler) -> void
+    {
+        _socket.async_read_some(
+            ::asio::buffer(buffer->data() + offset, buffer->size() - offset),
+            [weakSelf = weak_from_this(), buffer, offset,
+             handler = std::forward<Handler>(handler)]
+            (const auto& ec, std::size_t bytes) mutable {
+                auto self = weakSelf.lock();
+                if(!self || !self->_socket.is_open()) { return; }
+
+                if(ec) { handler(ec); return; }
+
+                offset += bytes;
+                if(offset >= buffer->size()) { handler(ec); }
+                else { self->readExactly(buffer, offset, std::move(handler)); }
+            });
+    }
+
+public :
     auto receive(onReceive onReceiveHandler, onError onErrorHandler /*= nullptr*/) -> void override
     {
         // Weak capture: the receive loop must not keep the socket alive.
@@ -79,14 +104,14 @@ public :
         // either callback. The header/payload buffers are shared_ptr-owned
         // by the handlers, so they outlive the socket object itself.
         auto header = std::make_shared<std::array<uint8_t, 4>>();
-        ::asio::async_read(_socket, ::asio::buffer(*header),
-                           [weakSelf = weak_from_this(),
-                            header,
-                            onReceive = std::move(onReceiveHandler),
-                            onError = std::move(onErrorHandler)] (const auto& ec, std::size_t) mutable
+        readExactly(header, 0,
+                    [weakSelf = weak_from_this(),
+                     header,
+                     onReceive = std::move(onReceiveHandler),
+                     onError = std::move(onErrorHandler)] (const auto& ec) mutable
             {
                 auto self = weakSelf.lock();
-                if(!self) { return; }
+                if(!self || !self->_socket.is_open()) { return; }
 
                 if(ec)
                 {
@@ -113,13 +138,22 @@ public :
                 std::memcpy(&payloadSize, header->data(), sizeof(payloadSize));
 
                 auto payload = std::make_shared<std::vector<uint8_t>>(payloadSize);
-                ::asio::async_read(self->_socket, ::asio::buffer(*payload),
-                                   [weakSelf, payload,
-                                    onReceive = std::move(onReceive),
-                                    onError = std::move(onError)]
-                                   (const auto& ec, std::size_t) mutable {
+                if(payloadSize == 0)
+                {
+                    onReceive(*payload);
+                    if(self->_socket.is_open())
+                    {
+                        self->receive(std::move(onReceive), std::move(onError));
+                    }
+                    return;
+                }
+                self->readExactly(payload, 0,
+                                  [weakSelf, payload,
+                                   onReceive = std::move(onReceive),
+                                   onError = std::move(onError)]
+                                  (const auto& ec) mutable {
                     auto self = weakSelf.lock();
-                    if(!self) { return; }
+                    if(!self || !self->_socket.is_open()) { return; }
 
                     if(!ec)
                     {
