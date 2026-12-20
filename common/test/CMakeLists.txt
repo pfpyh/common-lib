@@ -9,6 +9,11 @@ compile_flatbuffer_schemas(${TARGET_NAME}
 file(GLOB_RECURSE SOURCES ${CMAKE_CURRENT_LIST_DIR}/src/*.cpp)
 list(FILTER SOURCES EXCLUDE REGEX "/standalone/")
 
+if(NOT COMMON_LIB_BUILD_MATH)
+    # Math tests need the math include path/library added below.
+    list(FILTER SOURCES EXCLUDE REGEX "/math/")
+endif()
+
 set(INCLUDES ${CMAKE_CURRENT_LIST_DIR}/include
              ${GTEST_INCLUDES}
              ${INCLUDES})
@@ -34,6 +39,25 @@ target_link_directories(${TARGET_NAME}
 target_link_libraries(${TARGET_NAME}
                       PRIVATE 
                       ${DEPENDENCIES})
+
+if(COMMON_LIB_BUILD_MATH)
+    # math target is defined under extension/, added after common/;
+    # link by name and add its public include root directly.
+    target_include_directories(${TARGET_NAME}
+                               PRIVATE
+                               ${CMAKE_CURRENT_SOURCE_DIR}/../../extension/math/include)
+    target_link_libraries(${TARGET_NAME}
+                          PRIVATE
+                          common-math-lib)
+    if(WIN32)
+        # common-math-lib is a shared library; place its DLL next to the
+        # test executable so it can start (gtest_discover_tests runs it).
+        add_custom_command(TARGET ${TARGET_NAME} POST_BUILD
+                           COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                                   $<TARGET_FILE:common-math-lib>
+                                   $<TARGET_FILE_DIR:${TARGET_NAME}>)
+    endif()
+endif()
 
 if(NOT CMAKE_CROSSCOMPILING)
     include(GoogleTest)
