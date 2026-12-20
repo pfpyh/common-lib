@@ -7,9 +7,7 @@ compile_flatbuffer_schemas(${TARGET_NAME}
                           "${CMAKE_CURRENT_BINARY_DIR}/generated")
 
 file(GLOB_RECURSE SOURCES ${CMAKE_CURRENT_LIST_DIR}/src/*.cpp)
-if(NOT COMMON_LIB_BUILD_MATH)
-    list(FILTER SOURCES EXCLUDE REGEX "standalone_common_extension_math_")
-endif()
+list(FILTER SOURCES EXCLUDE REGEX "/standalone/")
 
 set(INCLUDES ${CMAKE_CURRENT_LIST_DIR}/include
              ${GTEST_INCLUDES}
@@ -53,19 +51,24 @@ endif()
 
 # Standalone public-header compile checks: compile each header as the
 # first include of its own TU, without the project platform/strict-mode
-# definitions, so missing includes/defaults cannot be masked.
+# definitions, so missing includes/defaults cannot be masked. The
+# OBJECT library is built but not linked into the test executable, so
+# the header defaults cannot conflict with the configured definitions
+# of the other sources (one-definition rule).
 file(GLOB STANDALONE_SOURCES ${CMAKE_CURRENT_LIST_DIR}/src/standalone/*.cpp)
-foreach(standalone_src ${STANDALONE_SOURCES})
-    if(MSVC)
-        set_source_files_properties(${standalone_src} PROPERTIES
-            COMPILE_OPTIONS "/USTRICT_MODE_ENABLED;/ULINUX;/UWINDOWS")
-    else()
-        set_source_files_properties(${standalone_src} PROPERTIES
-            COMPILE_OPTIONS "-USTRICT_MODE_ENABLED;-ULINUX;-UWINDOWS;-Wno-unused-function")
-    endif()
-endforeach()
+if(NOT COMMON_LIB_BUILD_MATH)
+    list(FILTER STANDALONE_SOURCES EXCLUDE REGEX "standalone_common_extension_math_")
+endif()
+add_library(test-standalone-headers OBJECT ${STANDALONE_SOURCES})
+target_include_directories(test-standalone-headers PRIVATE ${INCLUDES})
 if(COMMON_LIB_BUILD_MATH)
-    file(GLOB STANDALONE_MATH_SOURCES ${CMAKE_CURRENT_LIST_DIR}/src/standalone/standalone_common_extension_math_*.cpp)
-    set_source_files_properties(${STANDALONE_MATH_SOURCES} PROPERTIES
-        INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/../../extension/math/include")
+    target_include_directories(test-standalone-headers PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/../../extension/math/include)
+endif()
+if(MSVC)
+    target_compile_options(test-standalone-headers PRIVATE
+        /USTRICT_MODE_ENABLED /ULINUX /UWINDOWS)
+else()
+    target_compile_options(test-standalone-headers PRIVATE
+        -USTRICT_MODE_ENABLED -ULINUX -UWINDOWS -Wno-unused-function)
 endif()
