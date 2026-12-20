@@ -89,6 +89,8 @@ public :
     Matrix(const int32_t size, const T mat[][4])
         : Matrix(size, size)
     {
+        if (size > 4)
+            throw std::out_of_range("Matrix array source has only 4 columns.");
         for (int32_t row = 0; row < _row; ++row)
             for (int32_t col = 0; col < _col; ++col)
                 _mat[row][col] = mat[row][col];
@@ -135,7 +137,7 @@ public :
             if (_mat == nullptr)
             {
                 // Moved-from destination: restore storage before copying.
-                _mat = new T * [_row];
+                _mat = new T * [_row]();
                 for (int32_t row = 0; row < _row; ++row)
                     _mat[row] = new T[_col];
             }

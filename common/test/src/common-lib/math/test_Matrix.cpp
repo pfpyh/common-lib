@@ -90,6 +90,12 @@ TEST(Matrix, inverse_1x1)
     EXPECT_DOUBLE_EQ(inv[0][0], 0.5);
 }
 
+TEST(Matrix, construct_from_array_size_over_4_throws)
+{
+    double arr[5][4] = {};
+    EXPECT_THROW(Matrix<double>(5, arr), std::out_of_range);
+}
+
 TEST(Matrix, angle_to_matrix_values)
 {
     Euler e(0.1, 0.2, 0.3);
