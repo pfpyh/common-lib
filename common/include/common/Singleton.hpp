@@ -39,7 +39,12 @@ namespace common
 #if defined(WINDOWS)
 namespace detail
 {
-class SingletonRegistry;
+// Declared before the templates below, which call get() on it.
+class COMMON_LIB_API SingletonRegistry
+{
+public :
+    static auto get(std::type_index type, std::function<std::shared_ptr<void>()> factory) -> std::shared_ptr<void>;
+};
 } // namespace detail
 #endif
 
@@ -192,14 +197,4 @@ private :
     virtual ~LazySingleton() = default;
 };
 
-#if defined(WINDOWS)
-namespace detail
-{
-class COMMON_LIB_API SingletonRegistry
-{
-public :
-    static auto get(std::type_index type, std::function<std::shared_ptr<void>()> factory) -> std::shared_ptr<void>;
-};
-} // namespace detail
-#endif
 } // namespace common

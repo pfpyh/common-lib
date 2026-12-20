@@ -34,7 +34,8 @@ SOFTWARE.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #elif defined(LINUX)
-
+#include <sched.h>
+#include <tuple>
 #endif
 
 namespace common::threading

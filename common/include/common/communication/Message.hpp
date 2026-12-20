@@ -24,6 +24,8 @@ SOFTWARE.
 
 #pragma once
 
+#include "common/CommonHeader.hpp"
+
 #if defined(LINUX)
 
 #include "common/NonCopyable.hpp"
