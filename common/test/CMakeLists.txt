@@ -72,3 +72,6 @@ else()
     target_compile_options(test-standalone-headers PRIVATE
         -USTRICT_MODE_ENABLED -ULINUX -UWINDOWS -Wno-unused-function)
 endif()
+# Building the test target must also build the header checks, so the
+# public_headers_compile test cannot pass without them being compiled.
+add_dependencies(${TARGET_NAME} test-standalone-headers)
