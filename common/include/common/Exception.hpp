@@ -34,91 +34,63 @@ namespace common
 class COMMON_LIB_API BaseException : public std::exception
 {
 protected :
-    std::string _detail;
+    std::string _message;
+
+    explicit BaseException(const char* prefix)
+        : _message(prefix) { }
+    BaseException(const char* prefix, const std::string& detail)
+        : _message(detail.empty() ? std::string(prefix)
+                                  : std::string(prefix) + ":" + detail) { }
 
 public :
-    BaseException() = default;
-    BaseException(const std::string& detail)
-        : _detail(detail) { }
+    const char* what() const noexcept override
+    {
+        return _message.c_str();
+    }
 };
 
 class COMMON_LIB_API AlreadyRunningException : public BaseException
 {
 public :
-    AlreadyRunningException() = default;
+    AlreadyRunningException()
+        : BaseException("already running") { }
     AlreadyRunningException(const std::string& detail)
-        : BaseException(detail) { }
-
-public :
-    const char* what() const noexcept override
-    {
-        const std::string what = _detail.empty() ? 
-            "already running" : "already running:" + _detail;
-        return what.c_str();
-    }
+        : BaseException("already running", detail) { }
 };
 
 class COMMON_LIB_API BadHandlingException : public BaseException
 {
 public :
-    BadHandlingException() = default;
+    BadHandlingException()
+        : BaseException("bad handling") { }
     BadHandlingException(const std::string& detail)
-        : BaseException(detail) { }
-
-public :
-    const char* what() const noexcept override
-    {
-        const std::string what = _detail.empty() ? 
-            "bad handling" : "bad handling:" + _detail;
-        return what.c_str();
-    }
+        : BaseException("bad handling", detail) { }
 };
 
 class COMMON_LIB_API RuntimeException : public BaseException
 {
 public :
-    RuntimeException() = default;
+    RuntimeException()
+        : BaseException("runtime error") { }
     RuntimeException(const std::string& detail)
-        : BaseException(detail) {}
-
-public :
-    const char* what() const noexcept override
-    {
-        const std::string what = _detail.empty() ? 
-            "runtime error" : "runtime error:" + _detail;
-        return what.c_str();
-    }
+        : BaseException("runtime error", detail) { }
 };
 
 class COMMON_LIB_API OutOfRangeException : public BaseException
 {
 public :
-    OutOfRangeException() = default;
+    OutOfRangeException()
+        : BaseException("out of range") { }
     OutOfRangeException(const std::string& detail)
-        : BaseException(detail) { }
-
-public :
-    const char* what() const noexcept override
-    {
-        const std::string what = _detail.empty() ? 
-            "out of range" : "out of range:" + _detail;
-        return what.c_str();
-    }
+        : BaseException("out of range", detail) { }
 };
 
 class COMMON_LIB_API CommunicationException : public BaseException
 {
 public :
-    CommunicationException() = default;
+    CommunicationException()
+        : BaseException("communication error") { }
     CommunicationException(const std::string& detail)
-        : BaseException(detail) { }
-
-public :
-    const char* what() const noexcept override
-    {
-        const std::string what = _detail.empty() ? 
-            "communication error" : "communication error:" + _detail;
-        return what.c_str();
-    }
+        : BaseException("communication error", detail) { }
 };
 } // namespace common
