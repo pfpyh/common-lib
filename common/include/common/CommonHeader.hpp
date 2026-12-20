@@ -24,7 +24,24 @@ SOFTWARE.
 
 #pragma once
 
+// Platform detection: allow public headers to compile standalone
+// without build-system definitions (CMake also defines these).
+#if defined(_WIN32) && !defined(WINDOWS)
+    #define WINDOWS
+#endif
+#if defined(_WIN32) && !defined(WIN32)
+    #define WIN32
+#endif
+#if defined(__linux__) && !defined(LINUX)
+    #define LINUX
+#endif
+
+#ifndef STRICT_MODE_ENABLED
+    #define STRICT_MODE_ENABLED 0
+#endif
+
 #include <cassert>
+#include <cstdint>
 #include <atomic>
 #include <string>
 #include <vector>

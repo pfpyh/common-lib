@@ -29,10 +29,15 @@ Common utility library for personal project.
 ## Build
 
 ```bash
-mkdir build
-cmake -B build
+git submodule update --init --recursive
+cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ```
+
+The project builds as C++17. Public headers are self-contained:
+each header under `common/include` (and `extension/math/include`)
+compiles on its own with a C++17 compiler, without requiring
+build-system macro definitions.
 
 ### Build Options
 
@@ -46,7 +51,7 @@ cmake --build build
 
 Example:
 ```bash
-cmake -B build
+cmake -B build -DCOMMON_LIB_BUILD_TESTING=OFF
 cmake --build build
 ```
 

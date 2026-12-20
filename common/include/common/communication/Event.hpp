@@ -28,6 +28,7 @@ SOFTWARE.
 #include "common/Factory.hpp"
 #include "common/communication/Socket.hpp"
 
+#include <functional>
 #include <memory>
 #include <shared_mutex>
 #include <vector>
