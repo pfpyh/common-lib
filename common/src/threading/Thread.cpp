@@ -75,9 +75,11 @@ public :
         auto future = _promise->get_future();
         auto initPromise = std::make_shared<std::promise<void>>();
         auto initFuture = initPromise->get_future();
-        _thread = std::make_shared<std::thread>([this, 
-                                                 work = std::move(func), 
-                                                 ip = std::move(initPromise)]() {
+        _thread = std::make_shared<std::thread>([this,
+                                                 work = std::move(func),
+                                                 ip = std::move(initPromise),
+                                                 priority = _priority,
+                                                 name = _name]() {
 #if (STRICT_MODE_ENABLED)
             lifecycle::Resource<Thread> resource;
             resource.track(shared_from_this());
@@ -88,8 +90,8 @@ public :
 #elif defined(LINUX)
             _tid = static_cast<uint64_t>(syscall(SYS_gettid));
 #endif
-            set_priority(_priority);
-            set_name(_name);
+            apply_priority(priority);
+            apply_name(name);
             ip->set_value();
             work();
             _started.store(false);
@@ -121,6 +123,42 @@ public :
     {
         if(_thread && _thread->joinable())
             _thread->join();
+    }
+
+    auto apply_priority(const Priority& priority) -> bool
+    {
+#if defined(WIN32)
+        if(priority != Policies::DEFAULT)
+        {
+            if(false == SetThreadPriority(GetCurrentThread(), priority))
+            {
+                LogWarn << "[" << std::hex << _tid << std::dec << "][" << _name << "] failed to set thread priority (" << GetLastError() << ")";
+                return false;
+            }
+        }
+#elif defined(LINUX)
+        if(std::get<0>(priority) != Policies::DEFAULT || std::get<1>(priority) != Level::DEFAULT)
+        {
+            struct sched_param param;
+            param.sched_priority = std::get<1>(priority);
+            if(0 != sched_setscheduler(0, std::get<0>(priority), &param))
+            {
+                LogWarn << "[" << std::hex << _tid << std::dec << "][" << _name << "] failed to set thread priority (" << errno << ")";
+                return false;
+            }
+        }
+#endif
+        return true;
+    }
+
+    auto apply_name(const std::string& name) -> void
+    {
+#if defined(WIN32)
+        std::wstring wideName(name.begin(), name.end());
+        SetThreadDescription(GetCurrentThread(), wideName.c_str());
+#elif defined(LINUX)
+        pthread_setname_np(pthread_self(), name.c_str());
+#endif
     }
 
     auto set_priority(const Priority& priority) -> bool override
