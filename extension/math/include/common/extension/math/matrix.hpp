@@ -87,10 +87,13 @@ public :
         : Matrix(size, size) {}
 
     Matrix(const int32_t size, const T mat[][4])
-        : Matrix(size, size)
+        : _row(size), _col(size)
     {
         if (size > 4)
             throw std::out_of_range("Matrix array source has only 4 columns.");
+        _mat = new T * [_row]();
+        for (int32_t row = 0; row < _row; ++row)
+            _mat[row] = new T[_col];
         for (int32_t row = 0; row < _row; ++row)
             for (int32_t col = 0; col < _col; ++col)
                 _mat[row][col] = mat[row][col];
