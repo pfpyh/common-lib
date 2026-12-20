@@ -36,8 +36,11 @@ SOFTWARE.
     #define LINUX
 #endif
 
+// Default matches the CMake option COMMON_LIB_STRICT_MODE (ON).
+// CMake consumers get the configured value via the common-lib
+// target's PUBLIC compile definition, so inline definitions agree.
 #ifndef STRICT_MODE_ENABLED
-    #define STRICT_MODE_ENABLED 0
+    #define STRICT_MODE_ENABLED 1
 #endif
 
 #include <cassert>

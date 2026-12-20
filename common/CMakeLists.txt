@@ -57,7 +57,8 @@ target_compile_definitions(${TARGET_NAME}
                            PRIVATE 
                            BUILDING_COMMON_LIB
                            PUBLIC 
-                           EVENT_THREADS=${EVENT_THREADS})
+                           EVENT_THREADS=${EVENT_THREADS}
+                           STRICT_MODE_ENABLED=$<IF:$<BOOL:${COMMON_LIB_STRICT_MODE}>,1,0>)
 
 # pybind11 ################################################################
 if(PYTHON_BUILD)
