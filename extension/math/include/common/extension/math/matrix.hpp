@@ -139,10 +139,23 @@ public :
         {
             if (_mat == nullptr)
             {
-                // Moved-from destination: restore storage before copying.
-                _mat = new T * [_row]();
-                for (int32_t row = 0; row < _row; ++row)
-                    _mat[row] = new T[_col];
+                // Moved-from destination: build replacement storage first
+                // and publish it only once every row is allocated, so a
+                // failed allocation leaves _mat null and retryable.
+                T** restored = new T * [_row]();
+                try
+                {
+                    for (int32_t row = 0; row < _row; ++row)
+                        restored[row] = new T[_col];
+                }
+                catch (...)
+                {
+                    for (int32_t row = 0; row < _row; ++row)
+                        delete[] restored[row];
+                    delete[] restored;
+                    throw;
+                }
+                _mat = restored;
             }
             traversal([this, &mat](const int32_t row, const int32_t col) {
                 _mat[row][col] = mat[row][col];
