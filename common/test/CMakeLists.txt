@@ -8,6 +8,11 @@ compile_flatbuffer_schemas(${TARGET_NAME}
 
 file(GLOB_RECURSE SOURCES ${CMAKE_CURRENT_LIST_DIR}/src/*.cpp)
 
+if(NOT COMMON_LIB_BUILD_MATH)
+    # Math tests need the math include path/library added below.
+    list(FILTER SOURCES EXCLUDE REGEX "/math/")
+endif()
+
 set(INCLUDES ${CMAKE_CURRENT_LIST_DIR}/include
              ${GTEST_INCLUDES}
              ${INCLUDES})

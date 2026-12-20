@@ -72,6 +72,24 @@ TEST(Matrix, inverse_determinant_one)
     EXPECT_DOUBLE_EQ(inv[1][1], 2);
 }
 
+TEST(Matrix, assign_into_moved_from)
+{
+    Matrix<double> a(2, 2);
+    a[0][0] = 1; a[0][1] = 2; a[1][0] = 3; a[1][1] = 4;
+    Matrix<double> b(std::move(a));
+    a = b;
+    EXPECT_DOUBLE_EQ(a[0][0], 1);
+    EXPECT_DOUBLE_EQ(a[1][1], 4);
+}
+
+TEST(Matrix, inverse_1x1)
+{
+    Matrix<double> m(1);
+    m[0][0] = 2;
+    auto inv = m.inverse();
+    EXPECT_DOUBLE_EQ(inv[0][0], 0.5);
+}
+
 TEST(Matrix, angle_to_matrix_values)
 {
     Euler e(0.1, 0.2, 0.3);

@@ -132,6 +132,13 @@ public :
 
         if (this != &mat)
         {
+            if (_mat == nullptr)
+            {
+                // Moved-from destination: restore storage before copying.
+                _mat = new T * [_row];
+                for (int32_t row = 0; row < _row; ++row)
+                    _mat[row] = new T[_col];
+            }
             traversal([this, &mat](const int32_t row, const int32_t col) {
                 _mat[row][col] = mat[row][col];
             });
@@ -414,6 +421,13 @@ auto inverse(const Matrix<T>& mat) -> Matrix<T>
 #else
         return mat;
 #endif
+    }
+    else if (mat._row == 1)
+    {
+        // Cofactor path degenerates for 1x1 (0x0 minor determinant is 0).
+        Matrix<T> inv_m(1);
+        inv_m[0][0] = T(1) / determinate;
+        return inv_m;
     }
     else
     {
