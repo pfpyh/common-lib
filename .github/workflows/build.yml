@@ -87,6 +87,37 @@ jobs:
         run: |
           ctest --test-dir build/ --output-on-failure --timeout 180 --schedule-random -j2
 
+  sanitizer-tsan-linux-amd64-job:
+    needs: build-linux-amd64-job
+    runs-on: linux-amd64
+    timeout-minutes: 30
+    container:
+      image: ghcr.io/pfpyh/dev-linux-amd64:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+      # TSan must disable ASLR (personality syscall). Docker's default seccomp profile blocks
+      # it and TSan aborts with "unable to disable ASLR". Alternative: lower vm.mmap_rnd_bits
+      # on the runner host (keeps the container sandbox intact). Decision: COMMO-60.
+      options: --security-opt seccomp=unconfined
+
+    steps:
+      - name: fetch
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
+          fetch-depth: 0
+      - name: Build
+        run: |
+          mkdir build
+          cmake -B build -DCMAKE_BUILD_TYPE=Debug -DCOMMON_LIB_SANITIZER=thread .
+          cmake --build build -j2
+      - name: Test
+        env:
+          TSAN_OPTIONS: second_deadlock_stack=1
+        run: |
+          ctest --test-dir build/ --output-on-failure --timeout 180 --schedule-random -j2
+
   build-windows:
     runs-on: windows-latest
 
