@@ -292,9 +292,11 @@ auto Socket::__create(SocketType::type socketType) -> std::shared_ptr<Socket>
     return socketType == SocketType::SERVER ? std::shared_ptr<Socket>(new detail::Server(), 
                                               [](detail::Server* obj){
         obj->close();
+        delete obj;
     }) : std::shared_ptr<Socket>(new detail::Client(), 
                                  [](detail::Client* obj){
         obj->close();
+        delete obj;
     });
 };
 } // namespace common::communication

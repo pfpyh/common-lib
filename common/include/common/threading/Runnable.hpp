@@ -255,9 +255,9 @@ public :
         _running.store(true);
 
         _t = Thread::create();
+        _t->set_priority(_priority);
+        _t->set_name(_name);
         return _t->start([this](){
-            _t->set_priority(_priority);
-            _t->set_name(_name);
 
             while(_running.load())
             {
