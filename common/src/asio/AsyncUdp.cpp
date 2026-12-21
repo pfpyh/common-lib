@@ -31,6 +31,7 @@ SOFTWARE.
 #include <asio/strand.hpp>
 
 #include <atomic>
+#include <future>
 
 namespace common::asio
 {
@@ -39,10 +40,10 @@ namespace detail
 // Thread-safety (COMMO-59): same strand discipline as AsyncTcp -- every
 // access to _socket after open() (initiation, is_open(), close(), and
 // every completion handler) is serialized on a per-object strand, so
-// public methods may be called from any thread. open() binds
-// synchronously on the caller thread, before any handler can run, so
-// the port is bound as soon as open() returns; it must not be called
-// concurrently with the other methods. Destruction closes the
+// public methods may be called from any thread. open() binds on the
+// strand and waits for completion on the caller thread, so the port
+// is bound as soon as open() returns and a preceding close() cannot
+// race the re-bind. Destruction closes the
 // descriptor synchronously (pending handlers hold only weak_ptrs).
 class AsyncUdpSocketImpl final : public AsyncUdpSocket
                                , public std::enable_shared_from_this<AsyncUdpSocketImpl>
@@ -84,12 +85,49 @@ public :
 public :
     auto open() noexcept -> void override
     {
-        _generation.fetch_add(1);
-        _closed.store(false);
-        ::asio::ip::udp::endpoint local(::asio::ip::udp::v4(), _conn._port);
-        _socket.open(local.protocol());
-        _socket.set_option(::asio::ip::udp::socket::reuse_address(true));
-        _socket.bind(local);
+        // Bind on the strand so a close() posted just before cannot race
+        // or undo the re-bind, but wait for it on the caller thread so
+        // the port is bound when open() returns (a peer may send
+        // immediately). Exceptions from bind propagate to the caller.
+        // From an io thread waiting could deadlock the strand, so the
+        // bind is only posted there; same-object ordering is preserved.
+        // Before IOContext::run() no handler can run, so bind directly.
+        auto bind = [this]() {
+            _generation.fetch_add(1);
+            ::asio::ip::udp::endpoint local(::asio::ip::udp::v4(), _conn._port);
+            _socket.open(local.protocol());
+            _socket.set_option(::asio::ip::udp::socket::reuse_address(true));
+            _socket.bind(local);
+            _closed.store(false);
+        };
+
+        auto ioContext = IOContext::get_instance();
+        if(!ioContext->running())
+        {
+            bind();
+            return;
+        }
+        if(IOContext::is_io_thread())
+        {
+            ::asio::post(_strand, [weakSelf = weak_from_this(), bind]() {
+                if(auto self = weakSelf.lock()) { bind(); }
+            });
+            return;
+        }
+        auto done = std::make_shared<std::promise<void>>();
+        auto future = done->get_future();
+        ::asio::post(_strand, [self = shared_from_this(), bind, done]() {
+            try
+            {
+                bind();
+                done->set_value();
+            }
+            catch(...)
+            {
+                done->set_exception(std::current_exception());
+            }
+        });
+        future.get();
     }
 
     auto close() noexcept -> void override
