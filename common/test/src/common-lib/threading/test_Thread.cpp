@@ -25,11 +25,30 @@ SOFTWARE.
 #include <gtest/gtest.h>
 #include <thread>
 
+#if defined(LINUX)
+#include <fstream>
+#include <string>
+#endif
+
 #include "common/threading/Thread.hpp"
 #include "common/Exception.hpp"
 
 namespace common::threading::test
 {
+#if defined(LINUX)
+namespace
+{
+// Native thread name as the kernel sees it, not the cached get_name() value.
+auto read_native_name(uint64_t tid) -> std::string
+{
+    std::ifstream comm("/proc/self/task/" + std::to_string(tid) + "/comm");
+    std::string name;
+    std::getline(comm, name);
+    return name;
+}
+} // namespace
+#endif
+
 TEST(test_Thread, create)
 {
     // given
@@ -186,6 +205,35 @@ TEST(test_Thread, set_name_priority_after_start)
     ASSERT_TRUE(threadName == testThreadName);
     ASSERT_TRUE(threadPrio == testThreadPrio);
 }
+
+#if defined(LINUX)
+TEST(test_Thread, native_name_applied_before_and_after_start)
+{
+    // given
+    std::atomic<bool> running{true};
+    auto t = Thread::create();
+    t->set_name("cl_native_1");
+
+    // when
+    auto future = t->start([&running](){
+        while(running.load())
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    });
+
+    // then: name set before start is applied to the native thread
+    ASSERT_NE(t->get_tid(), 0u);
+    EXPECT_EQ(read_native_name(t->get_tid()), "cl_native_1");
+
+    // when: renamed while running
+    t->set_name("cl_native_2");
+
+    // then
+    EXPECT_EQ(read_native_name(t->get_tid()), "cl_native_2");
+
+    running.store(false);
+    future.wait();
+}
+#endif
 
 TEST(test_Thread, async)
 {
