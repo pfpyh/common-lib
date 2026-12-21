@@ -186,6 +186,8 @@ public :
      * 
      * Can be called before or after the thread starts. If called before start(),
      * the name will be applied during thread initialization. Useful for debugging.
+     * On Linux the native thread name is truncated to 15 characters;
+     * get_name() still returns the full requested name.
      * 
      * @param name The name to assign to the thread.
      * 

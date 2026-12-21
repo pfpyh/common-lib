@@ -154,10 +154,33 @@ public :
     auto apply_name(const std::string& name) -> void
     {
 #if defined(WIN32)
-        std::wstring wideName(name.begin(), name.end());
-        SetThreadDescription(GetCurrentThread(), wideName.c_str());
+        apply_native_name(GetCurrentThread(), name);
 #elif defined(LINUX)
-        pthread_setname_np(pthread_self(), name.c_str());
+        apply_native_name(pthread_self(), name);
+#endif
+    }
+
+    // Linux native thread names are limited to 15 characters (+ NUL);
+    // pthread_setname_np fails with ERANGE beyond that, so truncate instead
+    // of silently leaving the previous name. get_name() keeps the full
+    // requested name. Failures are logged, not silently ignored.
+    auto apply_native_name(std::thread::native_handle_type handle, const std::string& name) -> void
+    {
+#if defined(WIN32)
+        std::wstring wideName(name.begin(), name.end());
+        const HRESULT result = SetThreadDescription(handle, wideName.c_str());
+        if(FAILED(result))
+        {
+            LogWarn << "[" << std::hex << _tid << std::dec << "][" << name << "] failed to set thread name (" << result << ")";
+        }
+#elif defined(LINUX)
+        constexpr size_t maxNativeNameLength = 15;
+        const std::string nativeName = name.substr(0, maxNativeNameLength);
+        const int result = pthread_setname_np(handle, nativeName.c_str());
+        if(0 != result)
+        {
+            LogWarn << "[" << std::hex << _tid << std::dec << "][" << name << "] failed to set thread name (" << result << ")";
+        }
 #endif
     }
 
@@ -212,14 +235,7 @@ public :
         _name = name;
         if(!_started.load()) return;
 
-#if defined(WIN32)
-        HANDLE handle = _thread->native_handle();
-        std::wstring wideName(name.begin(), name.end());
-        SetThreadDescription(handle, wideName.c_str());
-#elif defined(LINUX)
-        pthread_t handle = _thread->native_handle();
-        pthread_setname_np(handle, name.c_str());
-#endif
+        apply_native_name(_thread->native_handle(), name);
     }
 
     auto get_name() const noexcept -> const std::string&

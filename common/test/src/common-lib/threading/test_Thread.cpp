@@ -233,6 +233,33 @@ TEST(test_Thread, native_name_applied_before_and_after_start)
     running.store(false);
     future.wait();
 }
+
+TEST(test_Thread, native_name_truncated_to_15_chars_on_linux)
+{
+    // given: longer than the 15-char Linux native name limit
+    std::atomic<bool> running{true};
+    auto t = Thread::create();
+    t->set_name("cl_native_long_name");
+
+    // when
+    auto future = t->start([&running](){
+        while(running.load())
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    });
+
+    // then: native name is truncated, cached name keeps the full request
+    EXPECT_EQ(read_native_name(t->get_tid()), "cl_native_long_");
+    EXPECT_EQ(t->get_name(), "cl_native_long_name");
+
+    // when: renamed while running to another over-long name
+    t->set_name("cl_native_long_name2");
+
+    // then
+    EXPECT_EQ(read_native_name(t->get_tid()), "cl_native_long_");
+
+    running.store(false);
+    future.wait();
+}
 #endif
 
 TEST(test_Thread, async)
