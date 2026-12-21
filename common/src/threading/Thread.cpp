@@ -31,6 +31,7 @@ SOFTWARE.
 #include <thread>
 #include <functional>
 #include <memory>
+#include <mutex>
 
 #if defined(LINUX)
 #include <unistd.h>
@@ -45,8 +46,14 @@ class ThreadDetail final : public Thread
                          , public std::enable_shared_from_this<ThreadDetail>
 {
 private :
+    // Guards _thread, _priority, _name and _starting so start() can race
+    // set_priority()/set_name() without dereferencing a half-assigned
+    // _thread or tearing the cached values. _joinLock serializes join()
+    // and detach() on the same std::thread; lock order is _joinLock, _lock.
+    mutable std::mutex _lock;
+    std::mutex _joinLock;
     std::shared_ptr<std::thread> _thread;
-    std::shared_ptr<std::promise<void>> _promise;
+    bool _starting = false;
 
 #if defined(WIN32)
     Priority _priority = Policies::DEFAULT;
@@ -54,7 +61,7 @@ private :
     Priority _priority = {Policies::DEFAULT, Level::DEFAULT};
 #endif
     std::string _name{lifecycle::get_app_name()};
-    uint64_t _tid = 0;
+    std::atomic<uint64_t> _tid{0};
     std::atomic<bool> _started{false};
 
 public :
@@ -63,46 +70,78 @@ public :
 public :
     auto start(std::function<void()>&& func) -> std::future<void> override
     {
-        if(_started.load()) 
+        std::shared_ptr<std::thread> previous;
         {
-            LogError << "[" << std::hex << _tid << "][" << _name << "] thread already running";
-            throw AlreadyRunningException();
+            std::lock_guard<std::mutex> lock(_lock);
+            if(_started.load() || _starting)
+            {
+                LogError << "[" << std::hex << _tid.load() << "][" << _name << "] thread already running";
+                throw AlreadyRunningException();
+            }
+            _starting = true;
+            previous = _thread;
         }
 
-        join();
+        // Join outside _lock: the finishing worker may still call
+        // set_priority()/set_name() on this object.
+        if(previous && previous->joinable())
+        {
+            std::lock_guard<std::mutex> joinLock(_joinLock);
+            if(previous->joinable()) previous->join();
+        }
 
-        _promise = std::make_shared<std::promise<void>>();
-        auto future = _promise->get_future();
-        auto initPromise = std::make_shared<std::promise<void>>();
-        auto initFuture = initPromise->get_future();
-        _thread = std::make_shared<std::thread>([this,
-                                                 work = std::move(func),
-                                                 ip = std::move(initPromise),
-                                                 priority = _priority,
-                                                 name = _name]() {
+        try
+        {
+            // Hold _lock across thread creation and initialization so a
+            // concurrent set_priority()/set_name() either lands in the
+            // cached values this start applies, or applies to the fully
+            // assigned _thread afterwards. The worker only touches atomics
+            // and its captured copies before signalling init, so this
+            // cannot deadlock; work() calling set_*() waits briefly.
+            std::lock_guard<std::mutex> lock(_lock);
+            auto promise = std::make_shared<std::promise<void>>();
+            auto future = promise->get_future();
+            auto initPromise = std::make_shared<std::promise<void>>();
+            auto initFuture = initPromise->get_future();
+            _thread = std::make_shared<std::thread>([this,
+                                                     work = std::move(func),
+                                                     ip = std::move(initPromise),
+                                                     promise,
+                                                     priority = _priority,
+                                                     name = _name]() {
 #if (STRICT_MODE_ENABLED)
-            lifecycle::Resource<Thread> resource;
-            resource.track(shared_from_this());
+                lifecycle::Resource<Thread> resource;
+                resource.track(shared_from_this());
 #endif
-            _started.store(true);
+                _started.store(true);
 #if defined(WIN32)
-            _tid = static_cast<uint64_t>(GetCurrentThreadId());
+                _tid.store(static_cast<uint64_t>(GetCurrentThreadId()));
 #elif defined(LINUX)
-            _tid = static_cast<uint64_t>(syscall(SYS_gettid));
+                _tid.store(static_cast<uint64_t>(syscall(SYS_gettid)));
 #endif
-            apply_priority(priority, name);
-            apply_name(name);
-            ip->set_value();
-            work();
-            _started.store(false);
+                apply_priority(priority, name);
+                apply_name(name);
+                ip->set_value();
+                work();
+                _started.store(false);
 #if (STRICT_MODE_ENABLED)
-            resource.release();
+                resource.release();
 #endif
-            _promise->set_value();
-        });
-        initFuture.wait();
-        return future;
-    } 
+                // Captured, not the member: a restart may already have
+                // replaced the member before this worker signals.
+                promise->set_value();
+            });
+            initFuture.wait();
+            _starting = false;
+            return future;
+        }
+        catch(...)
+        {
+            std::lock_guard<std::mutex> lock(_lock);
+            _starting = false;
+            throw;
+        }
+    }
 
     auto status() noexcept -> bool override
     {
@@ -111,9 +150,11 @@ public :
 
     auto detach() -> void override
     {
+        std::lock_guard<std::mutex> joinLock(_joinLock);
+        std::lock_guard<std::mutex> lock(_lock);
         if(!_thread || !_thread->joinable())
         {
-            LogError << "[" << std::hex << _tid << "][" << _name << "] can't detach";
+            LogError << "[" << std::hex << _tid.load() << "][" << _name << "] can't detach";
             throw BadHandlingException("invalid thread");
         }
         _thread->detach();
@@ -121,8 +162,16 @@ public :
 
     auto join() noexcept -> void override
     {
-        if(_thread && _thread->joinable())
-            _thread->join();
+        // Copy under _lock, join outside it (the worker may call set_*()),
+        // but serialize joiners: concurrent join() on one std::thread is UB.
+        std::lock_guard<std::mutex> joinLock(_joinLock);
+        std::shared_ptr<std::thread> thread;
+        {
+            std::lock_guard<std::mutex> lock(_lock);
+            thread = _thread;
+        }
+        if(thread && thread->joinable())
+            thread->join();
     }
 
     auto apply_priority(const Priority& priority, const std::string& name) -> bool
@@ -144,7 +193,7 @@ public :
 #if defined(WIN32)
         if(false == SetThreadPriority(handle, priority))
         {
-            LogWarn << "[" << std::hex << _tid << std::dec << "][" << name << "] failed to set thread priority (" << GetLastError() << ")";
+            LogWarn << "[" << std::hex << _tid.load() << std::dec << "][" << name << "] failed to set thread priority (" << GetLastError() << ")";
             return false;
         }
 #elif defined(LINUX)
@@ -156,7 +205,7 @@ public :
         const int result = pthread_setschedparam(handle, std::get<0>(priority), &param);
         if(0 != result)
         {
-            LogWarn << "[" << std::hex << _tid << std::dec << "][" << name << "] failed to set thread priority (" << result << ")";
+            LogWarn << "[" << std::hex << _tid.load() << std::dec << "][" << name << "] failed to set thread priority (" << result << ")";
             return false;
         }
 #endif
@@ -183,7 +232,7 @@ public :
         const HRESULT result = SetThreadDescription(handle, wideName.c_str());
         if(FAILED(result))
         {
-            LogWarn << "[" << std::hex << _tid << std::dec << "][" << name << "] failed to set thread name (" << result << ")";
+            LogWarn << "[" << std::hex << _tid.load() << std::dec << "][" << name << "] failed to set thread name (" << result << ")";
         }
 #elif defined(LINUX)
         constexpr size_t maxNativeNameLength = 15;
@@ -191,16 +240,17 @@ public :
         const int result = pthread_setname_np(handle, nativeName.c_str());
         if(0 != result)
         {
-            LogWarn << "[" << std::hex << _tid << std::dec << "][" << name << "] failed to set thread name (" << result << ")";
+            LogWarn << "[" << std::hex << _tid.load() << std::dec << "][" << name << "] failed to set thread name (" << result << ")";
         }
 #endif
     }
 
     auto set_priority(const Priority& priority) -> bool override
     {
-        if(_started.load() && !_thread->joinable())
+        std::lock_guard<std::mutex> lock(_lock);
+        if(_started.load() && (!_thread || !_thread->joinable()))
         {
-            LogError << "[" << std::hex << _tid << "][" << _name << "] can't set thread priority";
+            LogError << "[" << std::hex << _tid.load() << "][" << _name << "] can't set thread priority";
             throw BadHandlingException("invalid thread");
         }
         if(!_started.load())
@@ -217,14 +267,16 @@ public :
 
     auto get_priority() const noexcept -> Priority override
     {
+        std::lock_guard<std::mutex> lock(_lock);
         return _priority;
     }
 
     auto set_name(const std::string& name) -> void
     {
-        if(_started.load() && !_thread->joinable())
+        std::lock_guard<std::mutex> lock(_lock);
+        if(_started.load() && (!_thread || !_thread->joinable()))
         {
-            LogError << "[" << std::hex << _tid << "][" << _name << "] can't set thread name (" << name << ")";
+            LogError << "[" << std::hex << _tid.load() << "][" << _name << "] can't set thread name (" << name << ")";
             throw BadHandlingException("invalid thread");
         }
         _name = name;
@@ -240,7 +292,7 @@ public :
 
     auto get_tid() const noexcept -> uint64_t override
     {
-        return _tid;
+        return _tid.load();
     }
 };
 } // namespace detail

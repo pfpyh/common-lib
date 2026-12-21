@@ -24,6 +24,7 @@ SOFTWARE.
 
 #include <gtest/gtest.h>
 #include <thread>
+#include <vector>
 
 #if defined(LINUX)
 #include <fstream>
@@ -313,5 +314,44 @@ TEST(test_Thread, async)
 
     // then
     ASSERT_TRUE(value.load());
+}
+
+TEST(test_Thread, set_name_priority_concurrent_with_start)
+{
+    std::atomic<bool> running{true};
+    auto t = Thread::create();
+    std::atomic<bool> go{false};
+    std::vector<std::thread> callers;
+    for(int i = 0; i < 4; ++i)
+    {
+        callers.emplace_back([&t, &go, i](){
+            while(!go.load()) std::this_thread::yield();
+            for(int n = 0; n < 200; ++n)
+            {
+                t->set_name("race_" + std::to_string(i));
+#if defined(WIN32)
+                t->set_priority(Thread::Policies::DEFAULT);
+#elif defined(LINUX)
+                t->set_priority({Thread::Policies::DEFAULT, Thread::Level::DEFAULT});
+#endif
+                (void)t->get_priority();
+                (void)t->get_tid();
+            }
+        });
+    }
+    go.store(true);
+    auto future = t->start([&running](){
+        while(running.load())
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    });
+    for(auto& caller : callers) caller.join();
+
+    t->set_name("race_final");
+    EXPECT_EQ(t->get_name(), "race_final");
+#if defined(LINUX)
+    EXPECT_EQ(read_native_name(t->get_tid()), "race_final");
+#endif
+    running.store(false);
+    future.wait();
 }
 } // namespace common::threading::test

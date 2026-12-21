@@ -134,6 +134,9 @@ public :
      * @return A future object to synchronize with thread completion.
      * 
      * @throws AlreadyRunningException If thread is already running and cannot be restarted.
+     *
+     * start(), set_priority() and set_name() may be called concurrently;
+     * they are serialized internally.
      */
     virtual auto start(std::function<void()>&& func) -> std::future<void> = 0;
 
@@ -199,8 +202,10 @@ public :
 
     /**
      * @brief Gets the name of the thread.
-     * 
-     * @return A constant reference to the thread's name.
+     *
+     * @return A constant reference to the thread's name. The reference is
+     *         invalidated by a concurrent set_name(); copy it if another
+     *         thread may rename the thread.
      */
     virtual auto get_name() const noexcept -> const std::string& = 0;
 
