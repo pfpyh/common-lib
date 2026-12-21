@@ -53,7 +53,10 @@ communication::Connection makeConn(uint32_t port)
 }
 
 template<typename Predicate>
-bool waitUntil(Predicate pred, std::chrono::milliseconds timeout = std::chrono::seconds(2))
+// 10s: on Windows a refused localhost connect can take over 2s to
+// report (SYN retransmission), which made the connect-error and
+// listener-release tests flaky in CI at a 2s deadline.
+bool waitUntil(Predicate pred, std::chrono::milliseconds timeout = std::chrono::seconds(10))
 {
     const auto deadline = std::chrono::steady_clock::now() + timeout;
     while(std::chrono::steady_clock::now() < deadline)

@@ -27,6 +27,8 @@ SOFTWARE.
 
 #include <asio/ip/udp.hpp>
 
+#include <atomic>
+
 namespace common::asio
 {
 namespace detail
@@ -49,6 +51,10 @@ private :
     communication::Connection _conn;
     ::asio::ip::udp::socket _socket;
     std::shared_ptr<ReceiveState> _receiveState;
+    // Set before the socket is closed in close() so a queued receive
+    // completion that runs afterwards is dropped instead of invoking
+    // the callback, without racing _socket.is_open() against close().
+    std::atomic<bool> _closed{false};
 
 public :
     explicit AsyncUdpSocketImpl(const communication::Connection& conn,
@@ -62,6 +68,7 @@ public :
 public :
     auto open() noexcept -> void override
     {
+        _closed.store(false);
         ::asio::ip::udp::endpoint local(::asio::ip::udp::v4(), _conn._port);
         _socket.open(local.protocol());
         _socket.set_option(::asio::ip::udp::socket::reuse_address(true));
@@ -70,12 +77,13 @@ public :
 
     auto close() noexcept -> void override
     {
+        _closed.store(true);
         if(_socket.is_open()) { _socket.close(); }
     }
 
     auto receive(onReceive onReceiveHandler, onError onErrorHandler /*= nullptr*/) noexcept -> void override
     {
-        if(!_socket.is_open())
+        if(_closed.load() || !_socket.is_open())
         {
             LogDebug << "Receive loop not started: socket is not open";
             return;
@@ -93,7 +101,7 @@ public :
              onReceive = std::move(onReceiveHandler), onError = std::move(onErrorHandler)]
             (const auto& ec, std::size_t bytes) mutable {
                 auto self = weakSelf.lock();
-                if(!self) { return; }
+                if(!self || self->_closed.load()) { return; }
 
                 if(!ec)
                 {
@@ -102,7 +110,7 @@ public :
                     onReceive(recvBuffer, state->_senderEndpoint);
                     // The callback may have closed the socket (or released
                     // the last reference); only re-arm while still open.
-                    if(self->_socket.is_open())
+                    if(!self->_closed.load() && self->_socket.is_open())
                     {
                         self->receive(std::move(onReceive), std::move(onError));
                     }
@@ -115,7 +123,7 @@ public :
                 {
                     LogDebug << "Receive error: " << ec.message();
                     if(onError) { onError(ec); }
-                    if(self->_socket.is_open())
+                    if(!self->_closed.load() && self->_socket.is_open())
                     {
                         self->receive(std::move(onReceive), std::move(onError));
                     }

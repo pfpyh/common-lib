@@ -18,6 +18,12 @@ class AsyncSocketImpl final : public AsyncTcpSocket
 private :
     communication::Connection _conn;
     std::atomic<bool> _connected{false};
+    // Set before the socket is closed in disconnect() so a completion
+    // handler that runs afterwards can tell a deliberate shutdown from a
+    // peer failure without racing _socket.is_open() against close().
+    // On Windows a pending read cancelled by disconnect() can complete
+    // with connection_aborted instead of operation_aborted.
+    std::atomic<bool> _shutdown{false};
     ::asio::ip::tcp::socket _socket;
 
 public :
@@ -41,6 +47,7 @@ public :
             return; 
         }
 
+        _shutdown.store(false);
         ::asio::ip::tcp::resolver resolver(IOContext::get_instance()->get_context());
         auto endpoint = resolver.resolve(_conn._address, std::to_string(_conn._port));
 
@@ -65,6 +72,7 @@ public :
 
     auto disconnect() -> void override
     {
+        _shutdown.store(true);
         if(_socket.is_open()) { _socket.close(); }
         _connected.store(false);
     }
@@ -84,7 +92,7 @@ private :
              handler = std::forward<Handler>(handler)]
             (const auto& ec, std::size_t bytes) mutable {
                 auto self = weakSelf.lock();
-                if(!self || !self->_socket.is_open()) { return; }
+                if(!self || self->_shutdown.load() || !self->_socket.is_open()) { return; }
 
                 if(ec) { handler(ec); return; }
 
@@ -111,7 +119,7 @@ public :
                      onError = std::move(onErrorHandler)] (const auto& ec) mutable
             {
                 auto self = weakSelf.lock();
-                if(!self || !self->_socket.is_open()) { return; }
+                if(!self || self->_shutdown.load() || !self->_socket.is_open()) { return; }
 
                 if(ec)
                 {
@@ -141,7 +149,7 @@ public :
                 if(payloadSize == 0)
                 {
                     onReceive(*payload);
-                    if(self->_socket.is_open())
+                    if(!self->_shutdown.load() && self->_socket.is_open())
                     {
                         self->receive(std::move(onReceive), std::move(onError));
                     }
@@ -153,7 +161,7 @@ public :
                                    onError = std::move(onError)]
                                   (const auto& ec) mutable {
                     auto self = weakSelf.lock();
-                    if(!self || !self->_socket.is_open()) { return; }
+                    if(!self || self->_shutdown.load() || !self->_socket.is_open()) { return; }
 
                     if(!ec)
                     {
@@ -162,7 +170,7 @@ public :
                         // the last reference, in which case this local
                         // strong ref is the only one left and destruction
                         // follows on return). Only re-arm on an open socket.
-                        if(self->_socket.is_open())
+                        if(!self->_shutdown.load() && self->_socket.is_open())
                         {
                             self->receive(std::move(onReceive), std::move(onError));
                         }

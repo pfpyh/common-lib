@@ -310,7 +310,8 @@ TEST_F(test_Event, broker_destroy_without_stop_refuses_new_connections)
         [connectCount]() { connectCount->fetch_add(1); },
         [errorCount](const auto&) { errorCount->fetch_add(1); });
 
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    // 10s: on Windows a refused localhost connect can take over 2s to report.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while(errorCount->load() == 0 && std::chrono::steady_clock::now() < deadline)
     {
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
