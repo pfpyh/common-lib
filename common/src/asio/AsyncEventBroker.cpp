@@ -112,11 +112,44 @@ auto TopicRegistry::route(uint16_t topic, const Bytes& payload) -> void
     }
 }
 
+namespace
+{
+// Creates a session for an accepted socket. Takes the registry by
+// shared_ptr instead of capturing the broker, so an accept completion
+// that was already queued when the broker is destroyed (without stop())
+// cannot dereference a dead broker; the registry simply outlives it.
+auto acceptSession(const std::shared_ptr<TopicRegistry>& registry,
+                   std::shared_ptr<AsyncTcpSocket> socket) -> void
+{
+    using namespace common::communication;
+
+    auto session = std::make_shared<ClientSession>(
+        std::move(socket),
+        [registry](uint16_t topic, std::shared_ptr<ClientSession> session) {
+            registry->regist(topic, session);
+            auto frame = Frame::make(topic, Frame::ACK, Bytes());
+            session->send(frame);
+        },
+        [registry](std::shared_ptr<ClientSession> session) {
+            registry->unregist(session);
+        },
+        [registry](uint16_t topic, const Bytes& payload) {
+            registry->route(topic, payload);
+        }
+    );
+    session->establish();
+}
+} // namespace
+
 auto AsyncEventBroker::run(const communication::Connection& conn) -> void
 {
     _listener = AsyncTcpListener::create(conn);
-    _listener->listen([this](std::shared_ptr<AsyncTcpSocket> socket) {
-        onAccept(std::move(socket));
+    // Capture the registry, not this: destroying the broker without
+    // stop() releases the listener, whose accept loop holds only a
+    // weak_ptr to itself, so the port is closed immediately and no
+    // queued accept can touch the destroyed broker.
+    _listener->listen([registry = _registry](std::shared_ptr<AsyncTcpSocket> socket) {
+        acceptSession(registry, std::move(socket));
     });
     LogDebug << "EventBroker started on port " << conn._port;
 }
@@ -126,26 +159,5 @@ auto AsyncEventBroker::stop() -> void
     if(!_listener) { return; }
     _listener->stop();
     _listener.reset();
-}
-
-auto AsyncEventBroker::onAccept(std::shared_ptr<AsyncTcpSocket> socket) -> void
-{
-    using namespace common::communication;
-
-    auto session = std::make_shared<ClientSession>(
-        std::move(socket),
-        [registry = _registry](uint16_t topic, std::shared_ptr<ClientSession> session) {
-            registry->regist(topic, session);
-            auto frame = Frame::make(topic, Frame::ACK, Bytes());
-            session->send(frame);
-        },
-        [registry = _registry](std::shared_ptr<ClientSession> session) {
-            registry->unregist(session);
-        },
-        [registry = _registry](uint16_t topic, const Bytes& payload) {
-            registry->route(topic, payload);
-        }
-    );
-    session->establish();
 }
 } // namespace common::asio

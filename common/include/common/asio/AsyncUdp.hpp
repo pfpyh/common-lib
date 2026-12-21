@@ -106,6 +106,10 @@ public :
      *       copy valid only for the duration of the callback. Do not
      *       capture the const-reference for deferred async use.
      * @note open() must be called before receive().
+     * @note The receive loop does not keep the socket alive: the caller
+     *       must hold the shared_ptr for as long as it wants to receive.
+     *       Releasing the last reference (or close()) ends the loop
+     *       silently, without invoking onErrorHandler.
      */
     virtual auto receive(onReceive onReceiveHandler, onError onErrorHandler = nullptr) noexcept -> void = 0;
 
