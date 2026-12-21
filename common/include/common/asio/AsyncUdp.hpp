@@ -83,11 +83,12 @@ public :
     /**
      * @brief Closes the socket and cancels all pending async operations.
      *
-     * Any in-flight async_receive_from or async_send_to handlers will
-     * complete with asio::error::operation_aborted. The receive loop
-     * terminates silently on that error.
-     *
-     * Also called automatically from the destructor.
+     * The close is posted to the internal strand and takes effect
+     * asynchronously; releasing the last shared_ptr instead closes the
+     * socket synchronously in the destructor. Any in-flight
+     * async_receive_from or async_send_to handlers will complete with
+     * asio::error::operation_aborted. The receive loop terminates
+     * silently on that error.
      */
     virtual auto close() noexcept -> void = 0;
 
