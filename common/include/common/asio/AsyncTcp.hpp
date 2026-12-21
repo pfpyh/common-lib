@@ -45,6 +45,9 @@ namespace common::asio
  *
  * @note IOContext::run() must be called before using this class.
  * @note NonCopyable - pass and store instances via shared_ptr only.
+ * @note Thread-safe: connect/disconnect/receive/send may be called from
+ *       any thread; all socket access is serialized on an internal
+ *       strand and callbacks run on IOContext worker threads.
  */
 class COMMON_LIB_API AsyncTcpSocket : public NonCopyable
                                     , public Factory<AsyncTcpSocket>
@@ -77,8 +80,12 @@ public :
     /**
      * @brief Closes the socket connection.
      *
-     * Also called automatically from the destructor. Closing the socket causes
-     * the peer's receive loop to receive an eof error.
+     * The close is posted to the internal strand, so it takes effect
+     * asynchronously (IOContext must be running); releasing the last
+     * shared_ptr instead closes the socket synchronously in the
+     * destructor. Closing the socket causes the peer's receive loop to
+     * receive an eof error. Sends still queued at disconnect fail with
+     * SEND_FAILURE.
      */
     virtual auto disconnect() -> void = 0;
 
@@ -106,6 +113,9 @@ public :
      *
      * Prepends a 4-byte length-prefix header before transmission.
      * data is copied internally, so it is safe to release the buffer immediately after the call.
+     * Concurrent send() calls are queued internally and written one
+     * frame at a time, so frames never interleave; the write keeps the
+     * socket alive until it completes.
      */
     virtual auto send(const std::vector<uint8_t>& data, 
                       onSend onSendHandler = nullptr, 
@@ -124,6 +134,9 @@ private :
  *
  * @note IOContext::run() must be called before using this class.
  * @note TCP only. For UDP, use a separate implementation.
+ * @note Thread-safe: stop() may be called from any thread; the close is
+ *       serialized against the accept loop on an internal strand.
+ *       listen() binds synchronously and must not race stop().
  */
 class COMMON_LIB_API AsyncTcpListener : public NonCopyable
                                       , public Factory<AsyncTcpListener>
@@ -153,7 +166,9 @@ public :
     /**
      * @brief Stops the accept loop.
      *
-     * Also called automatically from the destructor.
+     * The close is posted to the internal strand and takes effect
+     * asynchronously; releasing the last shared_ptr instead closes the
+     * port synchronously in the destructor.
      * Already accepted sockets are not affected.
      */
     virtual auto stop() noexcept -> void = 0;
