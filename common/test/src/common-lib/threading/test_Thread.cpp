@@ -260,6 +260,44 @@ TEST(test_Thread, native_name_truncated_to_15_chars_on_linux)
     running.store(false);
     future.wait();
 }
+
+TEST(test_Thread, set_priority_after_start_applies_and_returns_to_default)
+{
+    // Probe whether this environment allows scheduling-policy changes at
+    // all (containers may block them); SCHED_BATCH needs no privilege.
+    struct sched_param param {};
+    param.sched_priority = 0;
+    if(0 != sched_setscheduler(0, SCHED_BATCH, &param))
+        GTEST_SKIP() << "scheduling policy change not permitted here";
+    ASSERT_EQ(0, sched_setscheduler(0, SCHED_OTHER, &param));
+
+    // given
+    std::atomic<bool> running{true};
+    auto t = Thread::create();
+    auto future = t->start([&running](){
+        while(running.load())
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    });
+    const auto tid = static_cast<pid_t>(t->get_tid());
+    ASSERT_NE(tid, 0);
+
+    // when: changed after start, it must target this thread
+    EXPECT_TRUE(t->set_priority({Thread::Policies::BATCH, 0}));
+    EXPECT_EQ(sched_getscheduler(tid), SCHED_BATCH);
+
+    // when: returned to the default policy (previously a silent no-op)
+    EXPECT_TRUE(t->set_priority({Thread::Policies::DEFAULT, Thread::Level::DEFAULT}));
+    EXPECT_EQ(sched_getscheduler(tid), SCHED_OTHER);
+
+    // when: an invalid combination fails and keeps the cached priority
+    EXPECT_FALSE(t->set_priority({Thread::Policies::OTHER, 15}));
+    EXPECT_EQ(t->get_priority(),
+              Thread::Priority({Thread::Policies::DEFAULT, Thread::Level::DEFAULT}));
+    EXPECT_EQ(sched_getscheduler(tid), SCHED_OTHER);
+
+    running.store(false);
+    future.wait();
+}
 #endif
 
 TEST(test_Thread, async)

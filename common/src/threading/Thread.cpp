@@ -90,7 +90,7 @@ public :
 #elif defined(LINUX)
             _tid = static_cast<uint64_t>(syscall(SYS_gettid));
 #endif
-            apply_priority(priority);
+            apply_priority(priority, name);
             apply_name(name);
             ip->set_value();
             work();
@@ -125,27 +125,39 @@ public :
             _thread->join();
     }
 
-    auto apply_priority(const Priority& priority) -> bool
+    auto apply_priority(const Priority& priority, const std::string& name) -> bool
     {
 #if defined(WIN32)
-        if(priority != Policies::DEFAULT)
+        return apply_native_priority(GetCurrentThread(), priority, name);
+#elif defined(LINUX)
+        return apply_native_priority(pthread_self(), priority, name);
+#endif
+    }
+
+    // Applies unconditionally, including the default priority, so a thread
+    // raised to a real-time policy can be returned to the default. The old
+    // code skipped the default, which made that return a silent no-op.
+    auto apply_native_priority(std::thread::native_handle_type handle,
+                               const Priority& priority,
+                               const std::string& name) -> bool
+    {
+#if defined(WIN32)
+        if(false == SetThreadPriority(handle, priority))
         {
-            if(false == SetThreadPriority(GetCurrentThread(), priority))
-            {
-                LogWarn << "[" << std::hex << _tid << std::dec << "][" << _name << "] failed to set thread priority (" << GetLastError() << ")";
-                return false;
-            }
+            LogWarn << "[" << std::hex << _tid << std::dec << "][" << name << "] failed to set thread priority (" << GetLastError() << ")";
+            return false;
         }
 #elif defined(LINUX)
-        if(std::get<0>(priority) != Policies::DEFAULT || std::get<1>(priority) != Level::DEFAULT)
+        struct sched_param param {};
+        param.sched_priority = std::get<1>(priority);
+        // pthread_setschedparam takes the pthread_t handle; the old code
+        // passed it to sched_setscheduler, whose first argument is a pid.
+        // It reports errors through its return value, not errno.
+        const int result = pthread_setschedparam(handle, std::get<0>(priority), &param);
+        if(0 != result)
         {
-            struct sched_param param;
-            param.sched_priority = std::get<1>(priority);
-            if(0 != sched_setscheduler(0, std::get<0>(priority), &param))
-            {
-                LogWarn << "[" << std::hex << _tid << std::dec << "][" << _name << "] failed to set thread priority (" << errno << ")";
-                return false;
-            }
+            LogWarn << "[" << std::hex << _tid << std::dec << "][" << name << "] failed to set thread priority (" << result << ")";
+            return false;
         }
 #endif
         return true;
@@ -191,32 +203,15 @@ public :
             LogError << "[" << std::hex << _tid << "][" << _name << "] can't set thread priority";
             throw BadHandlingException("invalid thread");
         }
+        if(!_started.load())
+        {
+            _priority = priority;
+            return true;
+        }
+        // Keep the cached priority unchanged when applying fails, so
+        // get_priority() does not claim a priority the thread does not have.
+        if(!apply_native_priority(_thread->native_handle(), priority, _name)) return false;
         _priority = priority;
-        if(!_started.load()) return true;
-
-#if defined(WIN32)
-        if(priority != Policies::DEFAULT)
-        {
-            HANDLE handle = _thread->native_handle();
-            if(false == SetThreadPriority(handle, priority))
-            {
-                LogWarn << "[" << std::hex << _tid << std::dec << "][" << _name << "] failed to set thread priority (" << GetLastError() << ")";
-                return false;
-            }
-        }
-#elif defined(LINUX)
-        if(std::get<0>(priority) != Policies::DEFAULT || std::get<1>(priority) != Level::DEFAULT)
-        {
-            pthread_t handle = _thread->native_handle();
-            struct sched_param param;
-            param.sched_priority = std::get<1>(priority);
-            if(0 != sched_setscheduler(handle, std::get<0>(priority), &param))
-            {
-                LogWarn << "[" << std::hex << _tid << std::dec << "][" << _name << "] failed to set thread priority (" << errno << ")";
-                return false;
-            }
-        }
-#endif
         return true;
     }
 

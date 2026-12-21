@@ -164,10 +164,12 @@ public :
      * @brief Sets the priority of the thread.
      * 
      * Can be called before or after the thread starts. If called before start(),
-     * the priority will be applied during thread initialization.
+     * the priority will be applied during thread initialization. Setting the
+     * default priority after start returns the thread to the default policy.
      * 
      * @param priority The new priority of the thread.
-     * @return True if priority was successfully set, false if system call failed.
+     * @return True if priority was successfully set, false if system call failed
+     *         (the cached priority is then left unchanged).
      *         Always returns true when called before thread starts.
      * 
      * @throws BadHandlingException If the thread is started but not joinable (invalid state).
