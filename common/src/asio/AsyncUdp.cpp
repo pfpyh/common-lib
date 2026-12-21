@@ -25,7 +25,10 @@ SOFTWARE.
 #include "common/asio/AsyncUdp.hpp"
 #include "common/asio/IOContext.hpp"
 
+#include <asio/bind_executor.hpp>
 #include <asio/ip/udp.hpp>
+#include <asio/post.hpp>
+#include <asio/strand.hpp>
 
 #include <atomic>
 
@@ -33,6 +36,14 @@ namespace common::asio
 {
 namespace detail
 {
+// Thread-safety (COMMO-59): same strand discipline as AsyncTcp -- every
+// access to _socket after open() (initiation, is_open(), close(), and
+// every completion handler) is serialized on a per-object strand, so
+// public methods may be called from any thread. open() binds
+// synchronously on the caller thread, before any handler can run, so
+// the port is bound as soon as open() returns; it must not be called
+// concurrently with the other methods. Destruction closes the
+// descriptor synchronously (pending handlers hold only weak_ptrs).
 class AsyncUdpSocketImpl final : public AsyncUdpSocket
                                , public std::enable_shared_from_this<AsyncUdpSocketImpl>
 {
@@ -49,17 +60,22 @@ private :
     };
 
     communication::Connection _conn;
+    ::asio::strand<::asio::io_context::executor_type> _strand;
     ::asio::ip::udp::socket _socket;
     std::shared_ptr<ReceiveState> _receiveState;
-    // Set before the socket is closed in close() so a queued receive
-    // completion that runs afterwards is dropped instead of invoking
-    // the callback, without racing _socket.is_open() against close().
+    // Set synchronously in close(), before the close is posted to the
+    // strand, so a queued receive completion that runs afterwards is
+    // dropped instead of invoking the callback. _generation lets an
+    // open() after close() invalidate the still-queued close, which
+    // would otherwise close the re-bound socket.
     std::atomic<bool> _closed{false};
+    std::atomic<uint64_t> _generation{0};
 
 public :
     explicit AsyncUdpSocketImpl(const communication::Connection& conn,
                                 size_t bufferMaxSize) noexcept
         : _conn(conn)
+        , _strand(::asio::make_strand(IOContext::get_instance()->get_context()))
         , _socket(IOContext::get_instance()->get_context())
         , _receiveState(std::make_shared<ReceiveState>(bufferMaxSize)) {}
 
@@ -68,6 +84,7 @@ public :
 public :
     auto open() noexcept -> void override
     {
+        _generation.fetch_add(1);
         _closed.store(false);
         ::asio::ip::udp::endpoint local(::asio::ip::udp::v4(), _conn._port);
         _socket.open(local.protocol());
@@ -78,25 +95,48 @@ public :
     auto close() noexcept -> void override
     {
         _closed.store(true);
-        if(_socket.is_open()) { _socket.close(); }
+        const auto generation = _generation.load();
+        // Weak capture: closing must not keep the socket alive. The
+        // close runs on the strand, serialized against the receive
+        // handler; if the object is destroyed first, the socket's
+        // destructor closes the descriptor instead.
+        ::asio::post(_strand, [weakSelf = weak_from_this(), generation]() {
+            auto self = weakSelf.lock();
+            if(!self || generation != self->_generation.load()) { return; }
+            if(self->_socket.is_open()) { self->_socket.close(); }
+        });
     }
 
     auto receive(onReceive onReceiveHandler, onError onErrorHandler /*= nullptr*/) noexcept -> void override
     {
-        if(_closed.load() || !_socket.is_open())
-        {
-            LogDebug << "Receive loop not started: socket is not open";
-            return;
-        }
-
         // Weak capture: the receive loop must not keep the socket alive.
         // Releasing the last shared_ptr destroys the socket, whose
         // destructor closes it and cancels the pending receive; the
         // handler then finds the weak_ptr expired and returns without
         // invoking either callback. The buffer/endpoint state is held
         // strongly by the handler, so it outlives the socket object.
+        ::asio::post(_strand,
+                     [weakSelf = weak_from_this(),
+                      onReceive = std::move(onReceiveHandler),
+                      onError = std::move(onErrorHandler)]() mutable {
+            auto self = weakSelf.lock();
+            if(!self) { return; }
+            if(self->_closed.load() || !self->_socket.is_open())
+            {
+                LogDebug << "Receive loop not started: socket is not open";
+                return;
+            }
+            self->receiveOnStrand(std::move(onReceive), std::move(onError));
+        });
+    }
+
+private :
+    // Must be called on the strand.
+    auto receiveOnStrand(onReceive onReceiveHandler, onError onErrorHandler) -> void
+    {
         _socket.async_receive_from(::asio::buffer(_receiveState->_buffer),
                                    _receiveState->_senderEndpoint,
+            ::asio::bind_executor(_strand,
             [weakSelf = weak_from_this(), state = _receiveState,
              onReceive = std::move(onReceiveHandler), onError = std::move(onErrorHandler)]
             (const auto& ec, std::size_t bytes) mutable {
@@ -128,9 +168,10 @@ public :
                         self->receive(std::move(onReceive), std::move(onError));
                     }
                 }
-        });
+        }));
     }
 
+public :
     auto send(const communication::Connection& dest,
               const std::vector<uint8_t>& data,
               onSend onSendHandler /*= nullptr*/,
@@ -138,15 +179,34 @@ public :
     {
         auto buffer = std::make_shared<std::vector<uint8_t>>(data);
         ::asio::ip::udp::endpoint endpoint(::asio::ip::make_address(dest._address), dest._port);
-        _socket.async_send_to(::asio::buffer(*buffer), endpoint,
-            [buffer, onSend = std::move(onSendHandler), onError = std::move(onErrorHandler)]
-            (const auto& ec, std::size_t bytes) {
-                if(!ec) { if(onSend) { onSend(bytes); } }
-                else
-                {
-                    LogDebug << "Send error: " << ec.message();
-                    if(onError) { onError(ec); }
-                }
+
+        // Strong capture: the send keeps the socket alive until it
+        // completes, so releasing the shared_ptr right after send()
+        // cannot destroy the socket under the pending async_send_to.
+        // Datagrams need no send queue: each async_send_to is atomic,
+        // and the strand serializes their initiation.
+        ::asio::post(_strand,
+                     [self = shared_from_this(), buffer, endpoint,
+                      onSend = std::move(onSendHandler),
+                      onError = std::move(onErrorHandler)]() mutable {
+            if(self->_closed.load() || !self->_socket.is_open())
+            {
+                LogDebug << "Send error: socket is not open";
+                if(onError) { onError(::asio::error::bad_descriptor); }
+                return;
+            }
+            self->_socket.async_send_to(::asio::buffer(*buffer), endpoint,
+                ::asio::bind_executor(self->_strand,
+                [self, buffer, onSend = std::move(onSend),
+                 onError = std::move(onError)]
+                (const auto& ec, std::size_t bytes) {
+                    if(!ec) { if(onSend) { onSend(bytes); } }
+                    else
+                    {
+                        LogDebug << "Send error: " << ec.message();
+                        if(onError) { onError(ec); }
+                    }
+            }));
         });
     }
 };

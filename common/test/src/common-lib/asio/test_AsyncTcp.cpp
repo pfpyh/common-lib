@@ -32,6 +32,7 @@ SOFTWARE.
 #include <asio/ip/tcp.hpp>
 #include <asio/write.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <future>
@@ -518,5 +519,82 @@ TEST_F(test_AsyncTcp, listener_release_without_stop_closes_port)
     EXPECT_TRUE(waitUntil([errorCount]() { return errorCount->load() == 1; }));
     EXPECT_EQ(connectCount->load(), 0);
     EXPECT_EQ(acceptCount->load(), 0);
+}
+// COMMO-59: concurrent send() calls from many threads must not interleave
+// length-prefix frames. Each message is large enough to need several
+// async_write steps and filled with a single byte value, so any
+// interleaving shows up as a corrupted (mixed-byte) or mis-sized message.
+TEST_F(test_AsyncTcp, concurrent_sends_do_not_interleave_frames)
+{
+    const auto conn         = makeConn(31017);
+    const int  threadCount  = 8;
+    const int  perThread    = 10;
+    const int  messageCount = threadCount * perThread;
+    const size_t messageSize = 64 * 1024;
+
+    auto received = std::make_shared<std::vector<std::vector<uint8_t>>>();
+    auto mu       = std::make_shared<std::mutex>();
+    auto done     = std::make_shared<std::promise<void>>();
+    auto doneFuture = done->get_future();
+    auto doneSet  = std::make_shared<std::atomic<bool>>(false);
+
+    auto listener = AsyncTcpListener::create(conn);
+    listener->listen([received, mu, done, doneSet, messageCount]
+                     (std::shared_ptr<AsyncTcpSocket> client) {
+        client->receive([received, mu, done, doneSet, messageCount, client]
+                        (const std::vector<uint8_t>& buffer) {
+            std::lock_guard<std::mutex> lock(*mu);
+            received->push_back(buffer);
+            if(static_cast<int>(received->size()) == messageCount &&
+               !doneSet->exchange(true))
+            {
+                done->set_value();
+            }
+        });
+    });
+
+    auto clientSocket = AsyncTcpSocket::create(conn);
+    auto connected    = std::make_shared<std::promise<void>>();
+    auto connectedFuture = connected->get_future();
+    clientSocket->connect([connected]() { connected->set_value(); });
+    connectedFuture.wait();
+
+    auto sendErrors = std::make_shared<std::atomic<int>>(0);
+    std::vector<std::thread> senders;
+    for(int t = 0; t < threadCount; ++t)
+    {
+        senders.emplace_back([clientSocket, sendErrors, t, perThread, messageSize]() {
+            const std::vector<uint8_t> msg(messageSize, static_cast<uint8_t>(t + 1));
+            for(int i = 0; i < perThread; ++i)
+            {
+                clientSocket->send(msg, nullptr,
+                                   [sendErrors](const auto&) { sendErrors->fetch_add(1); });
+            }
+        });
+    }
+    for(auto& sender : senders) { sender.join(); }
+
+    ASSERT_TRUE(waitUntil([received, mu, messageCount]() {
+        std::lock_guard<std::mutex> lock(*mu);
+        return static_cast<int>(received->size()) == messageCount;
+    }));
+    EXPECT_EQ(sendErrors->load(), 0);
+
+    std::lock_guard<std::mutex> lock(*mu);
+    std::vector<int> counts(threadCount + 1, 0);
+    for(const auto& msg : *received)
+    {
+        ASSERT_EQ(msg.size(), messageSize);
+        const auto value = msg.front();
+        ASSERT_GE(value, 1);
+        ASSERT_LE(value, threadCount);
+        EXPECT_TRUE(std::all_of(msg.begin(), msg.end(),
+                                [value](uint8_t byte) { return byte == value; }))
+            << "frame interleaved with another send";
+        counts[value]++;
+    }
+    for(int t = 1; t <= threadCount; ++t) { EXPECT_EQ(counts[t], perThread); }
+
+    listener->stop();
 }
 } // namespace common::asio::test
