@@ -25,6 +25,7 @@ SOFTWARE.
 #include <gtest/gtest.h>
 #include <thread>
 #include <iostream>
+#include <vector>
 
 #include "common/threading/Runnable.hpp"
 
@@ -320,5 +321,85 @@ TEST(test_ActiveRunnable, already_running)
     ASSERT_EQ(runnable._last, 5);
     ASSERT_TRUE(exceptionRised);
 }
-} // namespace common::threading::test
 
+// set_name()/set_priority() racing run() used to dereference _t after
+// _running was set but before _t was assigned. Hammer both while run()
+// starts; under TSan the old code reports the race, here we assert the
+// final cached values are consistent and nothing crashes.
+TEST(test_Runnable, set_name_priority_concurrent_with_run)
+{
+    class TestRunnable : public Runnable
+    {
+    private :
+        auto __work() -> void override
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    };
+
+    TestRunnable runnable;
+    std::atomic<bool> go{false};
+    std::vector<std::thread> callers;
+    for(int i = 0; i < 4; ++i)
+    {
+        callers.emplace_back([&runnable, &go, i](){
+            while(!go.load()) std::this_thread::yield();
+            for(int n = 0; n < 200; ++n)
+            {
+                runnable.set_name("race_" + std::to_string(i));
+#if defined(WIN32)
+                runnable.set_priority(Thread::Policies::DEFAULT);
+#elif defined(LINUX)
+                runnable.set_priority({Thread::Policies::DEFAULT, Thread::Level::DEFAULT});
+#endif
+                (void)runnable.get_priority();
+            }
+        });
+    }
+    go.store(true);
+    auto future = runnable.run();
+    for(auto& caller : callers) caller.join();
+
+    runnable.set_name("race_final");
+    EXPECT_EQ(runnable.get_name(), "race_final");
+    runnable.stop();
+    future.wait();
+}
+
+TEST(test_ActiveRunnable, set_name_priority_concurrent_with_run)
+{
+    class TestRunnable : public ActiveRunnable<void, void>
+    {
+    private :
+        auto __work() -> void override {}
+    };
+
+    TestRunnable runnable;
+    std::atomic<bool> go{false};
+    std::vector<std::thread> callers;
+    for(int i = 0; i < 4; ++i)
+    {
+        callers.emplace_back([&runnable, &go, i](){
+            while(!go.load()) std::this_thread::yield();
+            for(int n = 0; n < 200; ++n)
+            {
+                runnable.set_name("race_" + std::to_string(i));
+#if defined(WIN32)
+                runnable.set_priority(Thread::Policies::DEFAULT);
+#elif defined(LINUX)
+                runnable.set_priority({Thread::Policies::DEFAULT, Thread::Level::DEFAULT});
+#endif
+                (void)runnable.get_priority();
+            }
+        });
+    }
+    go.store(true);
+    auto future = runnable.run();
+    for(auto& caller : callers) caller.join();
+
+    runnable.set_name("race_final");
+    EXPECT_EQ(runnable.get_name(), "race_final");
+    runnable.stop();
+    future.wait();
+}
+} // namespace common::threading::test

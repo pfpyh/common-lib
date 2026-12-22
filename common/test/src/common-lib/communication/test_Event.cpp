@@ -25,6 +25,7 @@ SOFTWARE.
 
 #include "common/asio/IOContext.hpp"
 #include "common/asio/AsyncEventBroker.hpp"
+#include "common/asio/AsyncTcp.hpp"
 #include "common/communication/Event.hpp"
 
 namespace common::communication::test
@@ -62,6 +63,7 @@ public:
             {"double_regist",                  38006},
             {"double_subscribe",               38007},
             {"unsubscribe",                    38008},
+            {"broker_destroy_without_stop_refuses_new_connections", 38009},
         };
 
         conn._protocol = Protocol::TCP;
@@ -77,7 +79,7 @@ public:
 
     void TearDown() override
     {
-        broker->stop();
+        if(broker) { broker->stop(); }
         broker.reset();
         asio::IOContext::get_instance()->stop();
     }
@@ -290,5 +292,31 @@ TEST_F(test_Event, unsubscribe)
     // then
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
     ASSERT_EQ(recvCount->load(), 1);
+}
+
+// COMMO-51: destroying the broker without stop() must close the listening
+// port (the accept loop holds only a weak_ptr to the listener and the
+// accept callback captures the registry, not the broker), so a later
+// connection attempt is refused instead of being accepted by a dead broker.
+TEST_F(test_Event, broker_destroy_without_stop_refuses_new_connections)
+{
+    broker.reset(); // deliberately no stop()
+
+    auto connectCount = std::make_shared<std::atomic<int>>(0);
+    auto errorCount   = std::make_shared<std::atomic<int>>(0);
+
+    auto clientSocket = asio::AsyncTcpSocket::create(conn);
+    clientSocket->connect(
+        [connectCount]() { connectCount->fetch_add(1); },
+        [errorCount](const auto&) { errorCount->fetch_add(1); });
+
+    // 10s: on Windows a refused localhost connect can take over 2s to report.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while(errorCount->load() == 0 && std::chrono::steady_clock::now() < deadline)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    EXPECT_EQ(errorCount->load(), 1);
+    EXPECT_EQ(connectCount->load(), 0);
 }
 } // namespace common::communication::test

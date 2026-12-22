@@ -44,6 +44,18 @@ communication::Connection makeConn(uint32_t port)
     conn._port     = port;
     return conn;
 }
+
+template<typename Predicate>
+bool waitUntil(Predicate pred, std::chrono::milliseconds timeout = std::chrono::seconds(2))
+{
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    while(std::chrono::steady_clock::now() < deadline)
+    {
+        if(pred()) { return true; }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return pred();
+}
 } // namespace
 
 class test_AsyncUdp : public testing::Test
@@ -323,6 +335,74 @@ TEST_F(test_AsyncUdp, buffer_reuse_no_corruption)
     }
 
     server->close();
+    client->close();
+}
+
+// COMMO-51: the receive loop must not keep the socket alive. Releasing
+// the last reference while a receive is pending destroys the socket and
+// neither callback fires for datagrams sent afterwards.
+TEST_F(test_AsyncUdp, receive_release_destroys_socket_without_error)
+{
+    const auto serverConn = makeConn(32030);
+    const auto clientConn = makeConn(32031);
+
+    auto receiveCount = std::make_shared<std::atomic<int>>(0);
+    auto errorCount   = std::make_shared<std::atomic<int>>(0);
+
+    auto server = AsyncUdpSocket::create(serverConn);
+    std::weak_ptr<AsyncUdpSocket> weakServer = server;
+    server->open();
+    // Deliberately do not capture server in the callbacks.
+    server->receive(
+        [receiveCount](const std::vector<uint8_t>&, ::asio::ip::udp::endpoint) {
+            receiveCount->fetch_add(1);
+        },
+        [errorCount](const ::asio::error_code&) { errorCount->fetch_add(1); });
+    server.reset(); // no close()
+
+    EXPECT_TRUE(waitUntil([&weakServer]() { return weakServer.expired(); }))
+        << "receive loop kept the socket alive after the last reference was released";
+
+    auto client = AsyncUdpSocket::create(clientConn);
+    client->open();
+    client->send(serverConn, {0x01, 0x02, 0x03});
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    EXPECT_EQ(receiveCount->load(), 0);
+    EXPECT_EQ(errorCount->load(), 0);
+
+    client->close();
+}
+
+// COMMO-51: closing the socket from inside the receive callback must end
+// the loop quietly instead of re-arming on a closed socket.
+TEST_F(test_AsyncUdp, close_inside_receive_callback_stops_loop_without_error)
+{
+    const auto serverConn = makeConn(32032);
+    const auto clientConn = makeConn(32033);
+
+    auto receiveCount = std::make_shared<std::atomic<int>>(0);
+    auto errorCount   = std::make_shared<std::atomic<int>>(0);
+
+    auto server = AsyncUdpSocket::create(serverConn);
+    std::weak_ptr<AsyncUdpSocket> weakServer = server;
+    server->open();
+    server->receive(
+        [receiveCount, weakServer](const std::vector<uint8_t>&, ::asio::ip::udp::endpoint) {
+            receiveCount->fetch_add(1);
+            if(auto locked = weakServer.lock()) { locked->close(); }
+        },
+        [errorCount](const ::asio::error_code&) { errorCount->fetch_add(1); });
+
+    auto client = AsyncUdpSocket::create(clientConn);
+    client->open();
+    client->send(serverConn, {0x01});
+
+    EXPECT_TRUE(waitUntil([receiveCount]() { return receiveCount->load() == 1; }));
+    client->send(serverConn, {0x02});
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    EXPECT_EQ(receiveCount->load(), 1);
+    EXPECT_EQ(errorCount->load(), 0);
+
     client->close();
 }
 } // namespace common::asio::test

@@ -26,15 +26,15 @@ SOFTWARE.
 
 #include "common/CommonHeader.hpp"
 
-#include "math/matrix.hpp"
-#include "math/angle.hpp"
+#include "common/extension/math/matrix.hpp"
+#include "common/extension/math/angle.hpp"
 
 #include <stdint.h>
 
 namespace common::math
 {
 template <typename T>
-class COMMON_LIB_API KalmanFilter
+class KalmanFilter
 {
 private :
     const T _Q;
@@ -66,7 +66,7 @@ public :
 };
 
 template <typename T>
-class COMMON_LIB_API KalmanFilter<Matrix<T>>
+class KalmanFilter<Matrix<T>>
 {
 private :
     Matrix<T> _H;

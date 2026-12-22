@@ -39,7 +39,12 @@ namespace common
 #if defined(WINDOWS)
 namespace detail
 {
-class SingletonRegistry;
+// Declared before the templates below, which call get() on it.
+class COMMON_LIB_API SingletonRegistry
+{
+public :
+    static auto get(std::type_index type, std::function<std::shared_ptr<void>()> factory) -> std::shared_ptr<void>;
+};
 } // namespace detail
 #endif
 
@@ -170,11 +175,9 @@ public :
         );
         return std::static_pointer_cast<Derived>(instance);
 #else
-        static std::shared_ptr<Derived> instance;
-        if (instance == nullptr)
-        {
-            instance = std::make_shared<Derived>();
-        }
+        // Meyers singleton: function-local static initialization is
+        // thread-safe (C++11) and gives exactly one instance.
+        static const std::shared_ptr<Derived> instance = std::make_shared<Derived>();
         return instance;
 #endif
     }
@@ -194,14 +197,4 @@ private :
     virtual ~LazySingleton() = default;
 };
 
-#if defined(WINDOWS)
-namespace detail
-{
-class COMMON_LIB_API SingletonRegistry
-{
-public :
-    static auto get(std::type_index type, std::function<std::shared_ptr<void>()> factory) -> std::shared_ptr<void>;
-};
-} // namespace detail
-#endif
 } // namespace common

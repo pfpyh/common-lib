@@ -78,7 +78,7 @@ private:
         }
     };    std::atomic<size_t> _top{0};
     std::atomic<size_t> _bottom{0};
-    std::atomic<std::shared_ptr<CircularArray>> _array;
+    std::shared_ptr<CircularArray> _array; // accessed via std::atomic_load/store (C++17)
     
     // 성능 모니터링용 카운터들
     mutable std::atomic<size_t> _resizeCount{0};
@@ -112,12 +112,12 @@ public:    // 소유자 스레드가 bottom에 작업 추가
         size_t bottom = _bottom.load(std::memory_order_relaxed);
         size_t top = _top.load(std::memory_order_acquire);
         
-        auto array = _array.load(std::memory_order_relaxed);
+        auto array = std::atomic_load_explicit(&_array, std::memory_order_relaxed);
           // 큐가 가득 찬 경우 크기 확장 (75% 사용률에서 확장)
         if (bottom - top >= array->_size * 3 / 4)
         {
-            auto newArray = array->resize(bottom, top);
-            _array.store(newArray, std::memory_order_release);
+            std::shared_ptr<CircularArray> newArray = array->resize(bottom, top);
+            std::atomic_store_explicit(&_array, newArray, std::memory_order_release);
             array = newArray;
             _resizeCount.fetch_add(1, std::memory_order_relaxed);
         }
@@ -138,8 +138,14 @@ public:    // 소유자 스레드가 bottom에 작업 추가
     // 소유자 스레드가 bottom에서 작업 제거
     bool pop(T& result)
     {
-        size_t bottom = _bottom.load(std::memory_order_relaxed) - 1;
-        auto array = _array.load(std::memory_order_relaxed);
+        size_t currentBottom = _bottom.load(std::memory_order_relaxed);
+        if (currentBottom == 0)
+        {
+            // Never pushed: avoid bottom - 1 underflow on size_t.
+            return false;
+        }
+        size_t bottom = currentBottom - 1;
+        auto array = std::atomic_load_explicit(&_array, std::memory_order_relaxed);
         _bottom.store(bottom, std::memory_order_relaxed);
         
         std::atomic_thread_fence(std::memory_order_seq_cst);
@@ -181,7 +187,7 @@ public:    // 소유자 스레드가 bottom에 작업 추가
         
         if (top < bottom)
         {
-            auto array = _array.load(std::memory_order_consume);
+            auto array = std::atomic_load_explicit(&_array, std::memory_order_consume);
             result = array->get(top);
             
             if (!_top.compare_exchange_strong(top, top + 1,
@@ -212,7 +218,7 @@ public:    // 소유자 스레드가 bottom에 작업 추가
     // 성능 통계 조회
     size_t getResizeCount() const { return _resizeCount.load(std::memory_order_relaxed); }
     size_t getMaxSize() const { return _maxSize.load(std::memory_order_relaxed); }
-    size_t getCapacity() const { return _array.load(std::memory_order_relaxed)->_size; }
+    size_t getCapacity() const { return std::atomic_load_explicit(&_array, std::memory_order_relaxed)->_size; }
 };
 
 } // v2

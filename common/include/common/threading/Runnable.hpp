@@ -31,6 +31,10 @@ SOFTWARE.
 
 #include <vector>
 #include <atomic>
+#include <condition_variable>
+#include <future>
+#include <memory>
+#include <mutex>
 
 namespace common::threading
 {
@@ -45,6 +49,9 @@ namespace common::threading
 class Runnable : public NonCopyable
 {
 private :
+    // Guards _t, _priority and _name. run() sets _running before _t exists,
+    // so set_priority()/set_name() must not dereference _t on _running alone.
+    mutable std::mutex _threadLock;
     std::shared_ptr<Thread> _t;
     std::atomic<bool> _running{false};
 
@@ -56,6 +63,17 @@ private :
     std::string _name;
 
 public :
+    virtual ~Runnable() noexcept
+    {
+        stop();
+        std::shared_ptr<Thread> thread;
+        {
+            std::lock_guard<std::mutex> lock(_threadLock);
+            thread = _t;
+        }
+        if(thread) { thread->join(); }
+    };
+
     /**
      * @brief Start a new thread and call __work() in the thread continuously.
      * 
@@ -66,15 +84,26 @@ public :
      */
     auto run() -> std::future<void>
     {
-        if(_running.load()) throw AlreadyRunningException(); 
-        _running.store(true);
+        if(_running.exchange(true)) throw AlreadyRunningException();
 
-        _t = Thread::create();
-        _t->set_priority(_priority);
-        _t->set_name(_name);
-        return _t->start([this](){            
-            while(_running.load()) { __work(); }
-        });
+        try
+        {
+            // Hold _threadLock across creation and start so a concurrent
+            // set_priority()/set_name() either lands in the cached values
+            // applied here or applies to the started thread afterwards.
+            std::lock_guard<std::mutex> lock(_threadLock);
+            _t = Thread::create();
+            _t->set_priority(_priority);
+            _t->set_name(_name);
+            return _t->start([this](){
+                while(_running.load()) { __work(); }
+            });
+        }
+        catch(...)
+        {
+            _running.store(false);
+            throw;
+        }
     }
 
     /**
@@ -104,9 +133,17 @@ public :
      */
     inline auto set_priority(const Thread::Priority& priority) noexcept -> bool
     {
+        std::lock_guard<std::mutex> lock(_threadLock);
+        if(_running.load() && _t)
+        {
+            if(!_t->set_priority(priority)) return false;
+            _priority = priority;
+            return true;
+        }
+        // Not started yet (or run() has not assigned _t): cache only,
+        // run() applies the cached value. Returns false as before.
         _priority = priority;
-        if(_running.load()) return _t->set_priority(priority);
-        else return false;
+        return false;
     }
 
     /**
@@ -116,6 +153,7 @@ public :
      */
     inline auto get_priority() const noexcept -> Thread::Priority
     {
+        std::lock_guard<std::mutex> lock(_threadLock);
         return _priority;
     }
 
@@ -128,8 +166,9 @@ public :
      */
     inline auto set_name(const std::string& name) noexcept -> void
     {
+        std::lock_guard<std::mutex> lock(_threadLock);
         _name = name;
-        if(_running.load()) _t->set_name(name);
+        if(_running.load() && _t) _t->set_name(name);
     }
 
     /**
@@ -208,6 +247,9 @@ class ActiveRunnable : public base::WorkInterface<DataType, ReturnType>,
                        public NonCopyable
 {
 private :
+    // Guards _t, _priority and _name. run() sets _running before _t exists,
+    // so set_priority()/set_name() must not dereference _t on _running alone.
+    mutable std::mutex _threadLock;
     std::shared_ptr<Thread> _t;
     std::atomic<bool> _running{false};
 
@@ -229,6 +271,17 @@ private :
     std::string _name;
 
 public :
+    virtual ~ActiveRunnable() noexcept
+    {
+        stop();
+        std::shared_ptr<Thread> thread;
+        {
+            std::lock_guard<std::mutex> lock(_threadLock);
+            thread = _t;
+        }
+        if(thread) { thread->join(); }
+    };
+
     /**
      * @brief Start a new thread and call __work() in the thread continuously with the data that is passed by notify() function.
      * 
@@ -239,13 +292,15 @@ public :
      */
     auto run() -> std::future<void>
     {
-        if(_running.load()) throw AlreadyRunningException();
-        _running.store(true);
+        if(_running.exchange(true)) throw AlreadyRunningException();
 
-        _t = Thread::create();
-        return _t->start([this](){
+        try
+        {
+            std::lock_guard<std::mutex> lock(_threadLock);
+            _t = Thread::create();
             _t->set_priority(_priority);
             _t->set_name(_name);
+            return _t->start([this](){
 
             while(_running.load())
             {
@@ -281,7 +336,13 @@ public :
                     promise->set_value(this->__work(std::move(data)));
                 }
             }
-        });
+            });
+        }
+        catch(...)
+        {
+            _running.store(false);
+            throw;
+        }
     }
 
     /**
@@ -370,9 +431,17 @@ public :
      */
     inline auto set_priority(const Thread::Priority& priority) noexcept -> bool
     {
+        std::lock_guard<std::mutex> lock(_threadLock);
+        if(_running.load() && _t)
+        {
+            if(!_t->set_priority(priority)) return false;
+            _priority = priority;
+            return true;
+        }
+        // Not started yet (or run() has not assigned _t): cache only,
+        // run() applies the cached value. Returns false as before.
         _priority = priority;
-        if(_running.load()) return _t->set_priority(priority);
-        else return false;
+        return false;
     }
 
     /**
@@ -382,6 +451,7 @@ public :
      */
     inline auto get_priority() const noexcept -> Thread::Priority
     {
+        std::lock_guard<std::mutex> lock(_threadLock);
         return _priority;
     }
 
@@ -394,8 +464,9 @@ public :
      */
     inline auto set_name(const std::string& name) noexcept -> void
     {
+        std::lock_guard<std::mutex> lock(_threadLock);
         _name = name;
-        if(_running.load()) _t->set_name(name);
+        if(_running.load() && _t) _t->set_name(name);
     }
 
     /**

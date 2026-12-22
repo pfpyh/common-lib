@@ -47,7 +47,7 @@ public :
     Euler(Euler&& e) noexcept;
 
     auto to_quaternion() noexcept ->Quaternion;
-    auto to_matrix() noexcept ->Matrix<double>;
+    auto to_matrix() ->Matrix<double>;
 
     static auto from_matrix(const Matrix<double>& m) -> Euler;
     static auto from_acc(const double x, 
@@ -71,7 +71,7 @@ public:
     Quaternion(Quaternion&& q) noexcept;
 
     auto to_euler() noexcept ->Euler;
-    auto to_matrix() noexcept ->Matrix<double>;
+    auto to_matrix() ->Matrix<double>;
 
     static auto from_matrix(const Matrix<double>& m)->Quaternion;
 };

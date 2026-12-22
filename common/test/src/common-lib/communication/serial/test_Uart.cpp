@@ -69,7 +69,7 @@ TEST(test_Uart, open_success)
 
     // when
 #if defined(WINDOWS)
-    EXPECT_CALL(*mockHandler, Wrapper_CreateFile(_, _, _, _, _, _, _)).WillOnce(Return(nullptr));
+    EXPECT_CALL(*mockHandler, Wrapper_CreateFile(_, _, _, _, _, _, _)).WillOnce(Return(reinterpret_cast<HANDLE>(static_cast<uintptr_t>(1))));
     EXPECT_CALL(*mockHandler, Wrapper_GetCommState(_, _)).WillOnce(Return(true));
     EXPECT_CALL(*mockHandler, Wrapper_SetCommState(_, _)).WillOnce(Return(true));
     EXPECT_CALL(*mockHandler, Wrapper_SetCommTimeouts(_, _)).WillOnce(Return(true));
@@ -95,11 +95,10 @@ TEST(test_Uart, open_success_without_close)
 
     // given
     auto mockHandler = std::make_unique<MockSerialHandler>();
-    testing::Mock::AllowLeak(mockHandler.get());
 
     // when
 #if defined(WINDOWS)
-    EXPECT_CALL(*mockHandler, Wrapper_CreateFile(_, _, _, _, _, _, _)).WillOnce(Return(nullptr));
+    EXPECT_CALL(*mockHandler, Wrapper_CreateFile(_, _, _, _, _, _, _)).WillOnce(Return(reinterpret_cast<HANDLE>(static_cast<uintptr_t>(1))));
     EXPECT_CALL(*mockHandler, Wrapper_GetCommState(_, _)).WillOnce(Return(true));
     EXPECT_CALL(*mockHandler, Wrapper_SetCommState(_, _)).WillOnce(Return(true));
     EXPECT_CALL(*mockHandler, Wrapper_SetCommTimeouts(_, _)).WillOnce(Return(true));
@@ -119,6 +118,8 @@ TEST(test_Uart, open_success_without_close)
 #if STRICT_MODE_ENABLED
     ASSERT_DEATH({ delete serial; }, "Serial is not closed");
 #endif
+    serial->close();
+    delete serial;
 }
 
 TEST(test_Uart, open_double)
@@ -127,11 +128,10 @@ TEST(test_Uart, open_double)
 
     // given
     auto mockHandler = std::make_unique<MockSerialHandler>();
-    testing::Mock::AllowLeak(mockHandler.get());
 
     // when & then
 #if defined(WINDOWS)
-    EXPECT_CALL(*mockHandler, Wrapper_CreateFile(_, _, _, _, _, _, _)).WillOnce(Return(nullptr));
+    EXPECT_CALL(*mockHandler, Wrapper_CreateFile(_, _, _, _, _, _, _)).WillOnce(Return(reinterpret_cast<HANDLE>(static_cast<uintptr_t>(1))));
     EXPECT_CALL(*mockHandler, Wrapper_GetCommState(_, _)).WillOnce(Return(true));
     EXPECT_CALL(*mockHandler, Wrapper_SetCommState(_, _)).WillOnce(Return(true));
     EXPECT_CALL(*mockHandler, Wrapper_SetCommTimeouts(_, _)).WillOnce(Return(true));
@@ -152,6 +152,8 @@ TEST(test_Uart, open_double)
 #else
     ASSERT_FALSE(serial->open());
 #endif
+    serial->close();
+    delete serial;
 }
 
 TEST(test_Uart, read_success)
@@ -166,7 +168,7 @@ TEST(test_Uart, read_success)
 
     // when
 #if defined(WINDOWS)
-    EXPECT_CALL(*mockHandler, Wrapper_CreateFile(_, _, _, _, _, _, _)).WillOnce(Return(nullptr));
+    EXPECT_CALL(*mockHandler, Wrapper_CreateFile(_, _, _, _, _, _, _)).WillOnce(Return(reinterpret_cast<HANDLE>(static_cast<uintptr_t>(1))));
     EXPECT_CALL(*mockHandler, Wrapper_GetCommState(_, _)).WillOnce(Return(true));
     EXPECT_CALL(*mockHandler, Wrapper_SetCommState(_, _)).WillOnce(Return(true));
     EXPECT_CALL(*mockHandler, Wrapper_SetCommTimeouts(_, _)).WillOnce(Return(true));
@@ -182,8 +184,9 @@ TEST(test_Uart, read_success)
                                  LPDWORD lpNumberOfBytesWritten,
                                  LPOVERLAPPED lpOverlapped) -> bool {
             static size_t index = 0;
-            if(index == 4) { return false; }
+            if(index == 4) { *lpNumberOfBytesWritten = 0; return true; } // timeout: success with no data
             *reinterpret_cast<char*>(lpBuffer) = input[index++];
+            *lpNumberOfBytesWritten = 1;
             return true;
     });
 #elif defined(LINUX)
@@ -254,7 +257,7 @@ TEST(test_Uart, readline_success)
 
     // when
 #if defined(WINDOWS)
-    EXPECT_CALL(*mockHandler, Wrapper_CreateFile(_, _, _, _, _, _, _)).WillOnce(Return(nullptr));
+    EXPECT_CALL(*mockHandler, Wrapper_CreateFile(_, _, _, _, _, _, _)).WillOnce(Return(reinterpret_cast<HANDLE>(static_cast<uintptr_t>(1))));
     EXPECT_CALL(*mockHandler, Wrapper_GetCommState(_, _)).WillOnce(Return(true));
     EXPECT_CALL(*mockHandler, Wrapper_SetCommState(_, _)).WillOnce(Return(true));
     EXPECT_CALL(*mockHandler, Wrapper_SetCommTimeouts(_, _)).WillOnce(Return(true));
@@ -270,8 +273,9 @@ TEST(test_Uart, readline_success)
                                  LPDWORD lpNumberOfBytesWritten,
                                  LPOVERLAPPED lpOverlapped) -> bool {
             static size_t index = 0;
-            if(index == 4) { return false; }
+            if(index == 4) { *lpNumberOfBytesWritten = 0; return true; } // timeout: success with no data
             *reinterpret_cast<char*>(lpBuffer) = input[index++];
+            *lpNumberOfBytesWritten = 1;
             return true;
     });
 #elif defined(LINUX)
@@ -331,7 +335,7 @@ TEST(test_Uart, write_success)
 
     // when
     #if defined(WINDOWS)
-        EXPECT_CALL(*mockHandler, Wrapper_CreateFile(_, _, _, _, _, _, _)).WillOnce(Return(nullptr));
+        EXPECT_CALL(*mockHandler, Wrapper_CreateFile(_, _, _, _, _, _, _)).WillOnce(Return(reinterpret_cast<HANDLE>(static_cast<uintptr_t>(1))));
         EXPECT_CALL(*mockHandler, Wrapper_GetCommState(_, _)).WillOnce(Return(true));
         EXPECT_CALL(*mockHandler, Wrapper_SetCommState(_, _)).WillOnce(Return(true));
         EXPECT_CALL(*mockHandler, Wrapper_SetCommTimeouts(_, _)).WillOnce(Return(true));

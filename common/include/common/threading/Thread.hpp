@@ -34,7 +34,8 @@ SOFTWARE.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #elif defined(LINUX)
-
+#include <sched.h>
+#include <tuple>
 #endif
 
 namespace common::threading
@@ -133,6 +134,9 @@ public :
      * @return A future object to synchronize with thread completion.
      * 
      * @throws AlreadyRunningException If thread is already running and cannot be restarted.
+     *
+     * start(), set_priority() and set_name() may be called concurrently;
+     * they are serialized internally.
      */
     virtual auto start(std::function<void()>&& func) -> std::future<void> = 0;
 
@@ -163,10 +167,12 @@ public :
      * @brief Sets the priority of the thread.
      * 
      * Can be called before or after the thread starts. If called before start(),
-     * the priority will be applied during thread initialization.
+     * the priority will be applied during thread initialization. Setting the
+     * default priority after start returns the thread to the default policy.
      * 
      * @param priority The new priority of the thread.
-     * @return True if priority was successfully set, false if system call failed.
+     * @return True if priority was successfully set, false if system call failed
+     *         (the cached priority is then left unchanged).
      *         Always returns true when called before thread starts.
      * 
      * @throws BadHandlingException If the thread is started but not joinable (invalid state).
@@ -185,6 +191,8 @@ public :
      * 
      * Can be called before or after the thread starts. If called before start(),
      * the name will be applied during thread initialization. Useful for debugging.
+     * On Linux the native thread name is truncated to 15 characters;
+     * get_name() still returns the full requested name.
      * 
      * @param name The name to assign to the thread.
      * 
@@ -194,8 +202,10 @@ public :
 
     /**
      * @brief Gets the name of the thread.
-     * 
-     * @return A constant reference to the thread's name.
+     *
+     * @return A constant reference to the thread's name. The reference is
+     *         invalidated by a concurrent set_name(); copy it if another
+     *         thread may rename the thread.
      */
     virtual auto get_name() const noexcept -> const std::string& = 0;
 

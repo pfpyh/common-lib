@@ -83,11 +83,12 @@ public :
     /**
      * @brief Closes the socket and cancels all pending async operations.
      *
-     * Any in-flight async_receive_from or async_send_to handlers will
-     * complete with asio::error::operation_aborted. The receive loop
-     * terminates silently on that error.
-     *
-     * Also called automatically from the destructor.
+     * The close is posted to the internal strand and takes effect
+     * asynchronously; releasing the last shared_ptr instead closes the
+     * socket synchronously in the destructor. Any in-flight
+     * async_receive_from or async_send_to handlers will complete with
+     * asio::error::operation_aborted. The receive loop terminates
+     * silently on that error.
      */
     virtual auto close() noexcept -> void = 0;
 
@@ -106,6 +107,10 @@ public :
      *       copy valid only for the duration of the callback. Do not
      *       capture the const-reference for deferred async use.
      * @note open() must be called before receive().
+     * @note The receive loop does not keep the socket alive: the caller
+     *       must hold the shared_ptr for as long as it wants to receive.
+     *       Releasing the last reference (or close()) ends the loop
+     *       silently, without invoking onErrorHandler.
      */
     virtual auto receive(onReceive onReceiveHandler, onError onErrorHandler = nullptr) noexcept -> void = 0;
 

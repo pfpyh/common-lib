@@ -36,6 +36,12 @@ SOFTWARE.
 
 namespace common::asio
 {
+namespace detail
+{
+// True on threads currently inside IOContext's io_context::run() loop.
+inline thread_local bool isIoThread = false;
+} // namespace detail
+
 /**
  * @class IOContext
  * @brief Singleton wrapper around asio::io_context that manages the asynchronous event loop
@@ -78,6 +84,12 @@ public :
      */
     inline auto get_context() noexcept -> ::asio::io_context& { return _context; }
 
+    /// @brief Returns whether the event loop is currently running.
+    inline auto running() const noexcept -> bool { return _running.load(); }
+
+    /// @brief Returns whether the calling thread is inside the event loop.
+    static auto is_io_thread() noexcept -> bool { return detail::isIoThread; }
+
     /**
      * @brief Starts the event loop by running io_context on the internal thread pool.
      *
@@ -98,7 +110,11 @@ public :
         _running.store(true);
         for(size_t i = 0; i < _executorCount; ++i)
         {
-            _executor->load<void>([this, i]() { _context.run(); });
+            _executor->load<void>([this, i]() {
+                detail::isIoThread = true;
+                _context.run();
+                detail::isIoThread = false;
+            });
         }
     }
 

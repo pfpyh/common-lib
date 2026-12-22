@@ -67,4 +67,27 @@ TEST(test_Observer, notify)
         ASSERT_EQ(observers[i]->_last, 10);
     }
 }
+TEST(test_Observer, unregist_by_reference)
+{
+    class TestObserver : public Observer<TestObserver, int32_t>
+    {
+        friend class Observer<TestObserver, int32_t>;
+    public :
+        int32_t _last = -1;
+    private :
+        auto onEvent(int32_t data) -> void override { _last = data; }
+    };
+
+    Subject<int32_t> subject;
+    auto first = TestObserver::create();
+    auto second = TestObserver::create();
+    subject.regist(first);
+    subject.regist(second);
+
+    subject.unregist(*first);
+    subject.notify(7);
+
+    ASSERT_EQ(first->_last, -1);
+    ASSERT_EQ(second->_last, 7);
+}
 } // namespace common::test

@@ -137,10 +137,11 @@ public :
     /**
      * @brief Stops the listener and releases its resources.
      * @note No-op if already stopped or never started.
+     * @note Destroying the broker without stop() also stops accepting:
+     *       the listener is released with the broker and the port is
+     *       closed, so later connection attempts are refused. Sessions
+     *       that are already connected are not disconnected either way.
      */
     auto stop() -> void;
-
-private :
-    auto onAccept(std::shared_ptr<AsyncTcpSocket> socket) -> void;
 };
 } // common::asio

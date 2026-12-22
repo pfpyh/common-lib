@@ -24,7 +24,27 @@ SOFTWARE.
 
 #pragma once
 
+// Platform detection: allow public headers to compile standalone
+// without build-system definitions (CMake also defines these).
+#if defined(_WIN32) && !defined(WINDOWS)
+    #define WINDOWS
+#endif
+#if defined(_WIN32) && !defined(WIN32)
+    #define WIN32
+#endif
+#if defined(__linux__) && !defined(LINUX)
+    #define LINUX
+#endif
+
+// Default matches the CMake option COMMON_LIB_STRICT_MODE (ON).
+// CMake consumers get the configured value via the common-lib
+// target's PUBLIC compile definition, so inline definitions agree.
+#ifndef STRICT_MODE_ENABLED
+    #define STRICT_MODE_ENABLED 1
+#endif
+
 #include <cassert>
+#include <cstdint>
 #include <atomic>
 #include <string>
 #include <vector>

@@ -133,11 +133,10 @@ public :
      */
     auto unregist(BaseObserver<Args...>& observer) noexcept -> void
     {
-        auto target = observer.get_ptr();
         _observers.erase(
             std::remove_if(_observers.begin(), _observers.end(),
-                           [&target](const std::shared_ptr<BaseObserver<Args...>>& obs) {
-                               return obs == target;
+                           [&observer](const std::shared_ptr<BaseObserver<Args...>>& obs) {
+                               return obs.get() == &observer;
                            }),
             _observers.end());
     }
