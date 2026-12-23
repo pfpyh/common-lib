@@ -1,0 +1,7 @@
+# Report-only configuration (COMMO-67). Not enforced in CI yet.
+Checks: >
+  clang-analyzer-*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters
+WarningsAsErrors: ''
+HeaderFilterRegex: '^(?!.*extern/).*'
