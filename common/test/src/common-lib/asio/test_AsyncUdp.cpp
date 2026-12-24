@@ -27,6 +27,8 @@ SOFTWARE.
 #include "common/asio/IOContext.hpp"
 #include "common/asio/AsyncUdp.hpp"
 
+#include "test_Port.hpp"
+
 #include <atomic>
 #include <chrono>
 #include <numeric>
@@ -74,8 +76,8 @@ public:
 
 TEST_F(test_AsyncUdp, small_send_receive)
 {
-    const auto serverConn = makeConn(32000);
-    const auto clientConn = makeConn(32001);
+    const auto serverConn = makeConn(test_util::findFreeUdpPort());
+    const auto clientConn = makeConn(test_util::findFreeUdpPort());
     const std::vector<uint8_t> sendData = {0x01, 0x02, 0x03, 0x04, 0x05};
 
     auto receivePromise = std::make_shared<std::promise<std::vector<uint8_t>>>();
@@ -106,8 +108,8 @@ TEST_F(test_AsyncUdp, small_send_receive)
 
 TEST_F(test_AsyncUdp, large_size_buffer)
 {
-    const auto serverConn = makeConn(32002);
-    const auto clientConn = makeConn(32003);
+    const auto serverConn = makeConn(test_util::findFreeUdpPort());
+    const auto clientConn = makeConn(test_util::findFreeUdpPort());
 
     std::vector<uint8_t> sendData(1400);
     std::iota(sendData.begin(), sendData.end(), 0);
@@ -140,8 +142,8 @@ TEST_F(test_AsyncUdp, large_size_buffer)
 
 TEST_F(test_AsyncUdp, multiple_messages_ordered)
 {
-    const auto serverConn = makeConn(32004);
-    const auto clientConn = makeConn(32005);
+    const auto serverConn = makeConn(test_util::findFreeUdpPort());
+    const auto clientConn = makeConn(test_util::findFreeUdpPort());
     const int messageCount = 5;
 
     auto receivedMessages = std::make_shared<std::vector<std::vector<uint8_t>>>();
@@ -192,8 +194,8 @@ TEST_F(test_AsyncUdp, multiple_messages_ordered)
 
 TEST_F(test_AsyncUdp, sender_endpoint_is_delivered)
 {
-    const auto serverConn = makeConn(32006);
-    const auto clientConn = makeConn(32007);
+    const auto serverConn = makeConn(test_util::findFreeUdpPort());
+    const auto clientConn = makeConn(test_util::findFreeUdpPort());
 
     using Endpoint = ::asio::ip::udp::endpoint;
     auto endpointPromise = std::make_shared<std::promise<Endpoint>>();
@@ -222,8 +224,8 @@ TEST_F(test_AsyncUdp, sender_endpoint_is_delivered)
 
 TEST_F(test_AsyncUdp, close_stops_receive_loop)
 {
-    const auto serverConn = makeConn(32008);
-    const auto clientConn = makeConn(32009);
+    const auto serverConn = makeConn(test_util::findFreeUdpPort());
+    const auto clientConn = makeConn(test_util::findFreeUdpPort());
 
     auto receiveCount = std::make_shared<std::atomic<int>>(0);
     auto firstReceived = std::make_shared<std::promise<void>>();
@@ -257,8 +259,8 @@ TEST_F(test_AsyncUdp, close_stops_receive_loop)
 
 TEST_F(test_AsyncUdp, send_to_unbound_port_does_not_error)
 {
-    const auto clientConn = makeConn(32010);
-    const auto destConn = makeConn(32011);
+    const auto clientConn = makeConn(test_util::findFreeUdpPort());
+    const auto destConn = makeConn(test_util::findFreeUdpPort());
 
     auto sendPromise = std::make_shared<std::promise<bool>>();
     auto sendFuture = sendPromise->get_future();
@@ -286,8 +288,8 @@ TEST_F(test_AsyncUdp, send_to_unbound_port_does_not_error)
 
 TEST_F(test_AsyncUdp, buffer_reuse_no_corruption)
 {
-    const auto serverConn = makeConn(32020);
-    const auto clientConn = makeConn(32021);
+    const auto serverConn = makeConn(test_util::findFreeUdpPort());
+    const auto clientConn = makeConn(test_util::findFreeUdpPort());
     const int messageCount = 50;
     const int payloadSize = 64;
 
@@ -350,8 +352,8 @@ TEST_F(test_AsyncUdp, buffer_reuse_no_corruption)
 // neither callback fires for datagrams sent afterwards.
 TEST_F(test_AsyncUdp, receive_release_destroys_socket_without_error)
 {
-    const auto serverConn = makeConn(32030);
-    const auto clientConn = makeConn(32031);
+    const auto serverConn = makeConn(test_util::findFreeUdpPort());
+    const auto clientConn = makeConn(test_util::findFreeUdpPort());
 
     auto receiveCount = std::make_shared<std::atomic<int>>(0);
     auto errorCount = std::make_shared<std::atomic<int>>(0);
@@ -382,8 +384,8 @@ TEST_F(test_AsyncUdp, receive_release_destroys_socket_without_error)
 // the loop quietly instead of re-arming on a closed socket.
 TEST_F(test_AsyncUdp, close_inside_receive_callback_stops_loop_without_error)
 {
-    const auto serverConn = makeConn(32032);
-    const auto clientConn = makeConn(32033);
+    const auto serverConn = makeConn(test_util::findFreeUdpPort());
+    const auto clientConn = makeConn(test_util::findFreeUdpPort());
 
     auto receiveCount = std::make_shared<std::atomic<int>>(0);
     auto errorCount = std::make_shared<std::atomic<int>>(0);

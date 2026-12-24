@@ -1,0 +1,26 @@
+# Flaky test quarantine list (COMMO-71)
+#
+# Format (one test per line):  <ctest test name> | <status> | <note>
+#   <ctest test name>  name as printed by ctest, e.g. test_Event.async_event
+#   <status>           active   = CI retries this test when it fails (see below)
+#                      released = fixed / removed from quarantine, kept for history only
+#
+# What "active" does
+#   .github/scripts/ctest-flaky-retry.sh runs ctest and, if (and only if) every
+#   failed test is listed here as active, re-runs just those tests (up to 2 more
+#   times). Any other failure fails the job. Used by the Linux Debug job and the
+#   Linux Release job only; sanitizer (ASan/TSan), coverage and Windows jobs never
+#   retry, so a flaky test stays visible there.
+#
+# Registering a test
+#   1. The failure passes on a re-run of the same commit and is unrelated to the change.
+#   2. A work item exists that tracks the root cause (put its id in the note).
+#   3. Add the line as "active" with the failing run id/date and the work item id.
+#
+# Releasing a test
+#   The root cause is fixed and the test passed in at least 100 consecutive CI runs
+#   (or the test was deleted). Change the status to "released" and add the fixing
+#   work item/PR. Do not delete released lines; they are the history.
+#
+# Entries
+test_Event.async_event | active | COMMO-70: fixed port 38001 and a 1s future timeout made it fail in the Release job (run 51514239451, same commit passed on re-run). Fixed by a dynamic port and a 10s wait in COMMO-70/COMMO-71; stays active until it passes 100 consecutive CI runs (release decided separately).
