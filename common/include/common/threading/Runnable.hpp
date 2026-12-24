@@ -48,7 +48,7 @@ namespace common::threading
  */
 class Runnable : public NonCopyable
 {
-private :
+private:
     // Guards _t, _priority and _name. run() sets _running before _t exists,
     // so set_priority()/set_name() must not dereference _t on _running alone.
     mutable std::mutex _threadLock;
@@ -62,7 +62,7 @@ private :
 #endif
     std::string _name;
 
-public :
+public:
     virtual ~Runnable() noexcept
     {
         stop();
@@ -71,7 +71,9 @@ public :
             std::lock_guard<std::mutex> lock(_threadLock);
             thread = _t;
         }
-        if(thread) { thread->join(); }
+        if(thread) {
+            thread->join();
+        }
     };
 
     /**
@@ -84,10 +86,10 @@ public :
      */
     auto run() -> std::future<void>
     {
-        if(_running.exchange(true)) throw AlreadyRunningException();
+        if(_running.exchange(true))
+            throw AlreadyRunningException();
 
-        try
-        {
+        try {
             // Hold _threadLock across creation and start so a concurrent
             // set_priority()/set_name() either lands in the cached values
             // applied here or applies to the started thread afterwards.
@@ -95,12 +97,13 @@ public :
             _t = Thread::create();
             _t->set_priority(_priority);
             _t->set_name(_name);
-            return _t->start([this](){
-                while(_running.load()) { __work(); }
+            return _t->start([this]() {
+                while(_running.load()) {
+                    __work();
+                }
             });
         }
-        catch(...)
-        {
+        catch(...) {
             _running.store(false);
             throw;
         }
@@ -116,14 +119,20 @@ public :
      * Once stop() is called, status() will return false.
      * If the thread has already been stopped or was never started, this function does nothing.
      */
-    inline auto stop() noexcept -> void { _running.store(false); }
+    inline auto stop() noexcept -> void
+    {
+        _running.store(false);
+    }
 
     /**
      * @brief Check if run() is called and the thread is running.
      * 
      * @return true if run() is called and the thread is running, false otherwise.
      */
-    inline auto status() const noexcept -> bool { return _running.load(); }
+    inline auto status() const noexcept -> bool
+    {
+        return _running.load();
+    }
 
     /**
      * @brief Sets the priority of the thread.
@@ -134,9 +143,9 @@ public :
     inline auto set_priority(const Thread::Priority& priority) noexcept -> bool
     {
         std::lock_guard<std::mutex> lock(_threadLock);
-        if(_running.load() && _t)
-        {
-            if(!_t->set_priority(priority)) return false;
+        if(_running.load() && _t) {
+            if(!_t->set_priority(priority))
+                return false;
             _priority = priority;
             return true;
         }
@@ -168,7 +177,8 @@ public :
     {
         std::lock_guard<std::mutex> lock(_threadLock);
         _name = name;
-        if(_running.load() && _t) _t->set_name(name);
+        if(_running.load() && _t)
+            _t->set_name(name);
     }
 
     /**
@@ -181,7 +191,7 @@ public :
         return _name;
     }
 
-protected :
+protected:
     /**
      * @brief This function is called by run() in the thread created by run().
      * 
@@ -198,7 +208,7 @@ namespace base
 template <typename DataType, typename ReturnType>
 class WorkInterface
 {
-public :
+public:
     virtual ~WorkInterface() = default;
     virtual auto __work(DataType&& data) -> ReturnType = 0;
 };
@@ -206,7 +216,7 @@ public :
 template <typename DataType>
 class WorkInterface<DataType, void>
 {
-public :
+public:
     virtual ~WorkInterface() = default;
     virtual auto __work(DataType&& data) -> void = 0;
 };
@@ -214,7 +224,7 @@ public :
 template <typename ReturnType>
 class WorkInterface<void, ReturnType>
 {
-public :
+public:
     virtual ~WorkInterface() = default;
     virtual auto __work() -> ReturnType = 0;
 };
@@ -222,7 +232,7 @@ public :
 template <>
 class WorkInterface<void, void>
 {
-public :
+public:
     virtual ~WorkInterface() = default;
     virtual auto __work() -> void = 0;
 };
@@ -243,10 +253,9 @@ public :
  * @note A derived class must implement the pure virtual function __work() from base::WorkInterface to execute a task.
  */
 template <typename DataType, typename ReturnType>
-class ActiveRunnable : public base::WorkInterface<DataType, ReturnType>,
-                       public NonCopyable
+class ActiveRunnable : public base::WorkInterface<DataType, ReturnType>, public NonCopyable
 {
-private :
+private:
     // Guards _t, _priority and _name. run() sets _running before _t exists,
     // so set_priority()/set_name() must not dereference _t on _running alone.
     mutable std::mutex _threadLock;
@@ -257,9 +266,7 @@ private :
     std::condition_variable _cv;
 
     using PromiseType = std::shared_ptr<std::promise<ReturnType>>;
-    using TaskType = std::conditional_t<std::is_void_v<DataType>,
-                                        PromiseType,
-                                        std::pair<DataType, PromiseType>>;
+    using TaskType = std::conditional_t<std::is_void_v<DataType>, PromiseType, std::pair<DataType, PromiseType>>;
 
     std::vector<TaskType> _tasks;
 
@@ -270,7 +277,7 @@ private :
 #endif
     std::string _name;
 
-public :
+public:
     virtual ~ActiveRunnable() noexcept
     {
         stop();
@@ -279,7 +286,9 @@ public :
             std::lock_guard<std::mutex> lock(_threadLock);
             thread = _t;
         }
-        if(thread) { thread->join(); }
+        if(thread) {
+            thread->join();
+        }
     };
 
     /**
@@ -292,54 +301,49 @@ public :
      */
     auto run() -> std::future<void>
     {
-        if(_running.exchange(true)) throw AlreadyRunningException();
+        if(_running.exchange(true))
+            throw AlreadyRunningException();
 
-        try
-        {
+        try {
             std::lock_guard<std::mutex> lock(_threadLock);
             _t = Thread::create();
             _t->set_priority(_priority);
             _t->set_name(_name);
-            return _t->start([this](){
+            return _t->start([this]() {
+                while(_running.load()) {
+                    std::unique_lock<std::mutex> lock(_notifyLock);
+                    if(_tasks.empty())
+                        _cv.wait(lock);
+                    if(!_running.load())
+                        break;
 
-            while(_running.load())
-            {
-                std::unique_lock<std::mutex> lock(_notifyLock);
-                if(_tasks.empty()) _cv.wait(lock);
-                if(!_running.load()) break;
+                    auto task = _tasks[0];
+                    _tasks.erase(_tasks.begin());
+                    lock.unlock();
 
-                auto task = _tasks[0];
-                _tasks.erase(_tasks.begin());
-                lock.unlock();
-
-                if constexpr (std::is_void_v<DataType> && std::is_void_v<ReturnType>)
-                {
-                    this->__work();
-                    task->set_value();
+                    if constexpr(std::is_void_v<DataType> && std::is_void_v<ReturnType>) {
+                        this->__work();
+                        task->set_value();
+                    }
+                    else if constexpr(std::is_void_v<DataType>) {
+                        auto promise = task;
+                        promise->set_value(this->__work());
+                    }
+                    else if constexpr(std::is_void_v<ReturnType>) {
+                        auto data = std::get<0>(task);
+                        auto promise = std::get<1>(task);
+                        this->__work(std::move(data));
+                        promise->set_value();
+                    }
+                    else {
+                        auto data = std::get<0>(task);
+                        auto promise = std::get<1>(task);
+                        promise->set_value(this->__work(std::move(data)));
+                    }
                 }
-                else if constexpr (std::is_void_v<DataType>)
-                {
-                    auto promise = task;
-                    promise->set_value(this->__work());
-                }
-                else if constexpr (std::is_void_v<ReturnType>)
-                {
-                    auto data = std::get<0>(task);
-                    auto promise = std::get<1>(task);
-                    this->__work(std::move(data));
-                    promise->set_value();
-                }
-                else
-                {
-                    auto data = std::get<0>(task);
-                    auto promise = std::get<1>(task);
-                    promise->set_value(this->__work(std::move(data)));
-                }
-            }
             });
         }
-        catch(...)
-        {
+        catch(...) {
             _running.store(false);
             throw;
         }
@@ -350,7 +354,7 @@ public :
      *
      * @param data Data to be passed to work()
      */
-    template<typename T = DataType>
+    template <typename T = DataType>
     auto notify(const T& data) noexcept -> std::enable_if_t<!std::is_void_v<T>, std::future<ReturnType>>
     {
         PromiseType promise = std::make_shared<std::promise<ReturnType>>();
@@ -368,7 +372,7 @@ public :
      *
      * @param data Data to be passed to work()
      */
-    template<typename T = DataType>
+    template <typename T = DataType>
     auto notify(const T&& data) noexcept -> std::enable_if_t<!std::is_void_v<T>, std::future<ReturnType>>
     {
         PromiseType promise = std::make_shared<std::promise<ReturnType>>();
@@ -386,7 +390,7 @@ public :
      *
      * @param data Data to be passed to work()
      */
-    template<typename T = DataType>
+    template <typename T = DataType>
     auto notify() noexcept -> std::enable_if_t<std::is_void_v<T>, std::future<ReturnType>>
     {
         PromiseType promise = std::make_shared<std::promise<ReturnType>>();
@@ -421,7 +425,10 @@ public :
      * 
      * @return true if run() is called and the thread is running, false otherwise.
      */
-    inline auto status() const noexcept -> bool { return _running.load(); }
+    inline auto status() const noexcept -> bool
+    {
+        return _running.load();
+    }
 
     /**
      * @brief Sets the priority of the thread.
@@ -432,9 +439,9 @@ public :
     inline auto set_priority(const Thread::Priority& priority) noexcept -> bool
     {
         std::lock_guard<std::mutex> lock(_threadLock);
-        if(_running.load() && _t)
-        {
-            if(!_t->set_priority(priority)) return false;
+        if(_running.load() && _t) {
+            if(!_t->set_priority(priority))
+                return false;
             _priority = priority;
             return true;
         }
@@ -466,7 +473,8 @@ public :
     {
         std::lock_guard<std::mutex> lock(_threadLock);
         _name = name;
-        if(_running.load() && _t) _t->set_name(name);
+        if(_running.load() && _t)
+            _t->set_name(name);
     }
 
     /**

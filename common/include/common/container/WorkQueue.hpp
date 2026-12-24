@@ -43,12 +43,12 @@ namespace common
  */
 class WorkQueue
 {
-private :
+private:
     std::deque<std::function<void()>> _tasks;
     mutable std::mutex _lock;
     std::condition_variable _cv;
-    
-public :          
+
+public:
     /**
      * @brief Adds a task to the work queue
      * @tparam ReturnType The return type of the task function
@@ -63,16 +63,14 @@ public :
     auto push(std::function<ReturnType()>&& task) noexcept -> std::future<ReturnType>
     {
         using TaskType = std::packaged_task<ReturnType()>;
-        
+
         auto packagedTask = std::make_shared<TaskType>(std::move(task));
         std::future<ReturnType> future = packagedTask->get_future();
         {
             std::lock_guard<std::mutex> lock(_lock);
-            _tasks.emplace_back([task = std::move(packagedTask)]() { 
-                (*task)(); 
-            });
+            _tasks.emplace_back([task = std::move(packagedTask)]() { (*task)(); });
         }
-        
+
         _cv.notify_one();
         return future;
     }
@@ -88,12 +86,12 @@ public :
     auto pop(const std::atomic<bool>& running) -> std::function<void()>
     {
         std::unique_lock<std::mutex> lock(_lock);
-        _cv.wait(lock, [this, &running]() {
-            return !_tasks.empty() || !running.load();
-        });
-        
-        if(_tasks.empty()) { return nullptr; }
-        
+        _cv.wait(lock, [this, &running]() { return !_tasks.empty() || !running.load(); });
+
+        if(_tasks.empty()) {
+            return nullptr;
+        }
+
         auto task = std::move(_tasks.front());
         _tasks.pop_front();
         return task;
@@ -123,10 +121,10 @@ public :
     auto try_steal() -> std::function<void()>
     {
         std::unique_lock<std::mutex> lock(_lock, std::try_to_lock);
-        if (!lock.owns_lock() || _tasks.empty()) {
+        if(!lock.owns_lock() || _tasks.empty()) {
             return nullptr;
         }
-        
+
         auto task = std::move(_tasks.back());
         _tasks.pop_back();
         return task;
@@ -144,7 +142,7 @@ public :
         std::lock_guard<std::mutex> lock(_lock);
         return _tasks.size();
     }
-    
+
     /**
      * @brief Notifies all waiting threads to wake up
      * 

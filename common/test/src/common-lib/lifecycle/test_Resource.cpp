@@ -35,24 +35,29 @@ TEST(test_Resource, recommended_control)
     // given
     class Object : public std::enable_shared_from_this<Object>
     {
-    private :
+    private:
         Resource<Object> _rsc;
 
-    public :
+    public:
         Object() noexcept = default;
-        ~Object() noexcept { _rsc.release(); /* (optional) */ }
+        ~Object() noexcept
+        {
+            _rsc.release(); /* (optional) */
+        }
 
-        auto something_do() -> void { _rsc.track(shared_from_this()); }
+        auto something_do() -> void
+        {
+            _rsc.track(shared_from_this());
+        }
     };
 
     // when & then
     auto obj = std::make_shared<Object>();
     ASSERT_NO_THROW(ResourceManager::get_instance()->audit());
-    
+
     obj->something_do();
-    ASSERT_THROW(ResourceManager::get_instance()->audit(), 
-                 BadHandlingException);
-    
+    ASSERT_THROW(ResourceManager::get_instance()->audit(), BadHandlingException);
+
     obj.reset();
     ASSERT_NO_THROW(ResourceManager::get_instance()->audit());
 }
@@ -62,7 +67,7 @@ TEST(test_Resource, manually_control)
     // given
     class Object
     {
-    public :
+    public:
         Object() noexcept = default;
         ~Object() noexcept = default;
     };
@@ -73,8 +78,7 @@ TEST(test_Resource, manually_control)
 
     Resource<Object> rsc;
     rsc.track(obj);
-    ASSERT_THROW(ResourceManager::get_instance()->audit(), 
-                 BadHandlingException);
+    ASSERT_THROW(ResourceManager::get_instance()->audit(), BadHandlingException);
 
     rsc.release();
     ASSERT_NO_THROW(ResourceManager::get_instance()->audit());
@@ -85,17 +89,20 @@ TEST(test_Resource, thread_safety)
     // given
     class Object : public std::enable_shared_from_this<Object>
     {
-    private :
+    private:
         Resource<Object> _rsc;
 
-    public :
+    public:
         Object() noexcept = default;
-        ~Object() noexcept { _rsc.release(); /* (optional) */ }
-
-        auto something_do() -> void 
+        ~Object() noexcept
         {
-             _rsc.track(shared_from_this()); 
-             std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            _rsc.release(); /* (optional) */
+        }
+
+        auto something_do() -> void
+        {
+            _rsc.track(shared_from_this());
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
     };
 
@@ -104,11 +111,9 @@ TEST(test_Resource, thread_safety)
     std::vector<std::future<void>> futures;
 
     auto executor = threading::TaskExecutor::create(4);
-    for(uint8_t i = 0; i < 4; ++i)
-    {
+    for(uint8_t i = 0; i < 4; ++i) {
         futures.push_back(std::move(executor->load<void>([&running]() {
-            while(running.load())
-            {
+            while(running.load()) {
                 auto obj = std::make_shared<Object>();
                 obj->something_do();
                 obj.reset();
@@ -120,11 +125,12 @@ TEST(test_Resource, thread_safety)
     }
 
     // then
-    ASSERT_THROW(ResourceManager::get_instance()->audit(), 
-                 BadHandlingException);
+    ASSERT_THROW(ResourceManager::get_instance()->audit(), BadHandlingException);
 
     running.store(false);
-    for(auto& future : futures) { future.wait(); }
+    for(auto& future : futures) {
+        future.wait();
+    }
     executor->stop();
 
     // thread will release resource when loop is done.

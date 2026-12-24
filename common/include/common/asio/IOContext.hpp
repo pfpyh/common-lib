@@ -62,8 +62,8 @@ inline thread_local bool isIoThread = false;
 class COMMON_LIB_API IOContext : public LazySingleton<IOContext>
 {
     SINGLE_INSTANCE_ONLY(IOContext)
-    
-private :
+
+private:
     ::asio::io_context _context;
     ::asio::executor_work_guard<::asio::io_context::executor_type> _workGuard;
 
@@ -71,10 +71,10 @@ private :
     static constexpr size_t _executorCount = 4;
     std::atomic<bool> _running{false};
 
-public :
+public:
     IOContext() noexcept
-        : _workGuard(::asio::make_work_guard(_context))
-        , _executor(threading::TaskExecutor::create(_executorCount)) {}
+            : _workGuard(::asio::make_work_guard(_context)), _executor(threading::TaskExecutor::create(_executorCount))
+    {}
 
     /**
      * @brief Returns the underlying asio::io_context.
@@ -82,13 +82,22 @@ public :
      * Intended for internal use by asio socket/acceptor constructors.
      * Prefer using post() or dispatch() for submitting work externally.
      */
-    inline auto get_context() noexcept -> ::asio::io_context& { return _context; }
+    inline auto get_context() noexcept -> ::asio::io_context&
+    {
+        return _context;
+    }
 
     /// @brief Returns whether the event loop is currently running.
-    inline auto running() const noexcept -> bool { return _running.load(); }
+    inline auto running() const noexcept -> bool
+    {
+        return _running.load();
+    }
 
     /// @brief Returns whether the calling thread is inside the event loop.
-    static auto is_io_thread() noexcept -> bool { return detail::isIoThread; }
+    static auto is_io_thread() noexcept -> bool
+    {
+        return detail::isIoThread;
+    }
 
     /**
      * @brief Starts the event loop by running io_context on the internal thread pool.
@@ -100,16 +109,16 @@ public :
      */
     auto run() -> void
     {
-        if(_running.load())
-        {
+        if(_running.load()) {
             LogError << "IOContext already running";
-            if constexpr (STRICT_MODE_ENABLED) { std::abort(); }
+            if constexpr(STRICT_MODE_ENABLED) {
+                std::abort();
+            }
             return;
         }
 
         _running.store(true);
-        for(size_t i = 0; i < _executorCount; ++i)
-        {
+        for(size_t i = 0; i < _executorCount; ++i) {
             _executor->load<void>([this, i]() {
                 detail::isIoThread = true;
                 _context.run();
@@ -129,7 +138,9 @@ public :
      */
     auto stop() -> void
     {
-        if(!_running.load()) { return; }
+        if(!_running.load()) {
+            return;
+        }
 
         _workGuard.reset();
         _context.stop();
@@ -145,7 +156,7 @@ public :
      * Guarantees the handler runs on one of the io_context threads,
      * even if called from a thread that is already inside the event loop.
      */
-    template<typename Handler>
+    template <typename Handler>
     auto post(Handler&& handler) -> void
     {
         ::asio::post(_context, std::forward<Handler>(handler));
@@ -158,7 +169,7 @@ public :
      * If called from within the io_context thread, the handler is executed immediately.
      * Otherwise, behaves the same as post().
      */
-    template<typename Handler>
+    template <typename Handler>
     auto dispatch(Handler&& handler) -> void
     {
         ::asio::dispatch(_context, std::forward<Handler>(handler));

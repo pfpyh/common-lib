@@ -4,11 +4,11 @@
 
 class TestApplication : public ::common::lifecycle::Application
 {
-public :
+public:
     auto bootup() -> std::shared_ptr<std::future<void>>
     {
         std::ofstream file("bootup.txt");
-        if (file.is_open()) {
+        if(file.is_open()) {
             file << "done!";
             file.close();
         }
@@ -18,7 +18,7 @@ public :
     auto shutdown() -> std::shared_ptr<std::future<void>>
     {
         std::ofstream file("shutdown.txt");
-        if (file.is_open()) {
+        if(file.is_open()) {
             file << "done!";
             file.close();
         }

@@ -42,7 +42,7 @@ namespace common
 template <typename Derived>
 class Factory
 {
-public :
+public:
     /**
      * @brief Creates an object of the derived type using the provided arguments.
      * 
@@ -55,10 +55,10 @@ public :
         return Derived::__create(std::forward<Args>(args)...);
     }
 
-protected :
+protected:
     Factory() noexcept = default;
 
-public :
+public:
     virtual ~Factory() noexcept = default;
 };
 
@@ -74,7 +74,7 @@ public :
 template <typename Derived, typename Deleter = std::default_delete<Derived>>
 class UniqueFactory
 {
-public :
+public:
     /**
      * @brief Creates an object of the derived type using the provided arguments.
      * 
@@ -87,10 +87,10 @@ public :
         return Derived::__create(std::forward<Args>(args)...);
     }
 
-protected :
+protected:
     UniqueFactory() noexcept = default;
 
-public :
+public:
     virtual ~UniqueFactory() noexcept = default;
 };
 } // namespace common

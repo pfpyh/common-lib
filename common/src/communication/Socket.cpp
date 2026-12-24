@@ -28,16 +28,16 @@ SOFTWARE.
 #include <string>
 
 #if defined(WIN32)
-#include <winsock2.h>
-#pragma comment(lib, "ws2_32.lib")
+    #include <winsock2.h>
+    #pragma comment(lib, "ws2_32.lib")
 #elif defined(LINUX)
-#include <unistd.h>
-#include <sys/socket.h>
-#include <sys/select.h>
-#include <netinet/in.h>
-#include <arpa/inet.h>
-#include <cerrno>
-#include <cstring>
+    #include <unistd.h>
+    #include <sys/socket.h>
+    #include <sys/select.h>
+    #include <netinet/in.h>
+    #include <arpa/inet.h>
+    #include <cerrno>
+    #include <cstring>
 #endif
 
 namespace common::communication
@@ -46,39 +46,61 @@ namespace detail
 {
 class DetailSocket : public Socket
 {
-private :
-    int32_t _fd = -1; // server's fd
+private:
+    int32_t _fd = -1;   // server's fd
     int32_t _conn = -1; // if server, client's fd. otherwise server's fd
     int32_t _port = -1;
     std::string _address;
 
-protected :
-    auto get_socket() noexcept -> int32_t override { return _fd; }
-    auto set_socket(int32_t fd) -> void { _fd = fd; }
-    auto get_conn() const -> int32_t { return _conn; }
-    auto set_conn(int32_t conn) -> void { _conn = conn; }
-    auto get_port() const -> int32_t { return _port; }
-    auto set_port(int32_t port) -> void { _port = port; }
-    auto get_address() const -> const std::string& { return _address; }
-    auto set_address(const std::string& address) -> void { _address = address;}
+protected:
+    auto get_socket() noexcept -> int32_t override
+    {
+        return _fd;
+    }
+    auto set_socket(int32_t fd) -> void
+    {
+        _fd = fd;
+    }
+    auto get_conn() const -> int32_t
+    {
+        return _conn;
+    }
+    auto set_conn(int32_t conn) -> void
+    {
+        _conn = conn;
+    }
+    auto get_port() const -> int32_t
+    {
+        return _port;
+    }
+    auto set_port(int32_t port) -> void
+    {
+        _port = port;
+    }
+    auto get_address() const -> const std::string&
+    {
+        return _address;
+    }
+    auto set_address(const std::string& address) -> void
+    {
+        _address = address;
+    }
 
-public :
+public:
     auto prepare(const std::string& address, const int32_t port) -> void override
     {
         set_address(address);
         set_port(port);
 
-    #if defined(WIN32)
+#if defined(WIN32)
         WSADATA wsaData;
-        if (WSAStartup(MAKEWORD(2, 2), &wsaData) != 0) 
-        {
+        if(WSAStartup(MAKEWORD(2, 2), &wsaData) != 0) {
             throw CommunicationException();
         }
-    #endif
+#endif
 
         set_socket(socket(AF_INET, SOCK_STREAM, 0));
-        if(get_socket() == 0)
-        {
+        if(get_socket() == 0) {
             const int32_t errNo = errno;
             std::string what("Socket error:");
             what += strerror(errNo);
@@ -89,34 +111,32 @@ public :
 
     auto close() -> void override
     {
-    #if defined(WIN32)
+#if defined(WIN32)
         closesocket(get_socket());
         WSACleanup();
-    #elif defined(LINUX)
+#elif defined(LINUX)
         ::close(get_socket());
-    #endif
+#endif
     }
 
     auto read(void* buffer, const size_t size) -> size_t override
     {
         size_t readSize = 0;
-    #if defined(WIN32)
-        if((readSize = recv(get_conn(), reinterpret_cast<char*>(buffer), size, 0)) == 0) 
-        {
+#if defined(WIN32)
+        if((readSize = recv(get_conn(), reinterpret_cast<char*>(buffer), size, 0)) == 0) {
             const int32_t errNo = errno;
             std::string what("Socket error:");
             what += strerror(errNo);
             throw CommunicationException(what);
         }
-    #elif defined(LINUX)
-        if((readSize = ::read(get_conn(), buffer, size)) == 0)
-        {
+#elif defined(LINUX)
+        if((readSize = ::read(get_conn(), buffer, size)) == 0) {
             const int32_t errNo = errno;
             std::string what("Socket error:");
             what += strerror(errNo);
             throw CommunicationException(what);
         }
-    #endif
+#endif
         return readSize;
     }
 
@@ -128,9 +148,9 @@ public :
     auto read(void* buffer, const size_t size, const uint32_t millisecond) -> size_t override
     {
         size_t readSize = 0;
-    #if defined(WIN32)
+#if defined(WIN32)
 
-    #elif defined(LINUX)
+#elif defined(LINUX)
         struct timeval val;
         val.tv_sec = 0;
         val.tv_usec = millisecond * 1000;
@@ -140,11 +160,10 @@ public :
         FD_SET(get_conn(), &readFd);
         select(get_conn() + 1, &readFd, NULL, NULL, &val);
 
-        if(FD_ISSET(get_conn(), &readFd))
-        {
+        if(FD_ISSET(get_conn(), &readFd)) {
             read(buffer, size);
         }
-    #endif
+#endif
         return readSize;
     }
 
@@ -155,24 +174,22 @@ public :
 
     auto send(void* buffer, const size_t size) -> void override
     {
-    #if defined(WIN32)
-        if(::send(get_conn(), reinterpret_cast<char*>(buffer), size, 0) < 0)
-        {
+#if defined(WIN32)
+        if(::send(get_conn(), reinterpret_cast<char*>(buffer), size, 0) < 0) {
             const int32_t errNo = errno;
             std::string what("Socket error:");
             what += strerror(errNo);
             throw CommunicationException(what);
         }
-    #elif defined(LINUX)
-        if(::send(get_conn(), buffer, size, 0) < 0)
-        {
+#elif defined(LINUX)
+        if(::send(get_conn(), buffer, size, 0) < 0) {
             const int32_t errNo = errno;
             std::string what("Socket error:");
             what += strerror(errNo);
             throw CommunicationException(what);
         }
-    #endif
-    }    
+#endif
+    }
 
     auto send(const char* buffer, const size_t size) -> void override
     {
@@ -182,10 +199,10 @@ public :
 
 class Server final : public DetailSocket
 {
-public :
+public:
     ~Server() final = default;
 
-public :
+public:
     auto open() -> void override
     {
         sockaddr_in addrIn;
@@ -193,20 +210,18 @@ public :
         addrIn.sin_addr.s_addr = INADDR_ANY;
         addrIn.sin_port = htons(get_port());
 
-    #if defined(LINUX)
+#if defined(LINUX)
         int32_t opt = 1;
-        if(::setsockopt(get_socket(), SOL_SOCKET, SO_REUSEADDR | SO_REUSEPORT, &opt, sizeof(opt)) < 0) 
-        {
+        if(::setsockopt(get_socket(), SOL_SOCKET, SO_REUSEADDR | SO_REUSEPORT, &opt, sizeof(opt)) < 0) {
             const int32_t errNo = errno;
             std::string what("Socket setsockopt error: ");
             what += strerror(errNo);
             close();
             throw CommunicationException(what);
         }
-    #endif
+#endif
 
-        if(::bind(get_socket(), reinterpret_cast<sockaddr*>(&addrIn), sizeof(addrIn)) < 0)
-        {
+        if(::bind(get_socket(), reinterpret_cast<sockaddr*>(&addrIn), sizeof(addrIn)) < 0) {
             const int32_t errNo = errno;
             std::string what("Server bind error: ");
             what += strerror(errNo);
@@ -214,11 +229,11 @@ public :
             throw CommunicationException(what);
         }
 
-    #if defined(WIN32)
+#if defined(WIN32)
         if(::listen(get_socket(), SOMAXCONN) < 0)
-    #elif defined(LINUX)
+#elif defined(LINUX)
         if(::listen(get_socket(), SOMAXCONN) < 0)
-    #endif
+#endif
         {
             const int32_t errNo = errno;
             std::string what("Server listen error: ");
@@ -227,14 +242,13 @@ public :
             throw CommunicationException(what);
         }
 
-    #if defined(WIN32)
+#if defined(WIN32)
         int32_t addrLen = sizeof(addrIn);
-    #elif defined(LINUX)
+#elif defined(LINUX)
         socklen_t addrLen = sizeof(addrIn);
-    #endif
+#endif
         set_conn(accept(get_socket(), reinterpret_cast<sockaddr*>(&addrIn), &addrLen));
-        if(get_conn() < 0)
-        {
+        if(get_conn() < 0) {
             const int32_t errNo = errno;
             std::string what("Server accept error: ");
             what += strerror(errNo);
@@ -246,41 +260,38 @@ public :
 
 class Client final : public DetailSocket
 {
-public :
+public:
     ~Client() = default;
 
-public :
+public:
     auto open() -> void override
     {
-    #if defined(WIN32)
+#if defined(WIN32)
         sockaddr_in addrIn;
         addrIn.sin_family = AF_INET;
         addrIn.sin_addr.s_addr = inet_addr(get_address().c_str());
         addrIn.sin_port = htons(get_port());
-    #elif defined(LINUX)
+#elif defined(LINUX)
         sockaddr_in addrIn;
         addrIn.sin_family = AF_INET;
         addrIn.sin_port = htons(get_port());
 
-        if(inet_pton(AF_INET, get_address().c_str(), &addrIn.sin_addr) <= 0)
-        {
+        if(inet_pton(AF_INET, get_address().c_str(), &addrIn.sin_addr) <= 0) {
             const int32_t errNo = errno;
             std::string what("Client inet_pton error:");
             what += strerror(errNo);
             throw CommunicationException(what);
         }
-    #endif
+#endif
 
-        if (connect(get_socket(), reinterpret_cast<sockaddr*>(&addrIn), sizeof(addrIn)) < 0) 
-        {
+        if(connect(get_socket(), reinterpret_cast<sockaddr*>(&addrIn), sizeof(addrIn)) < 0) {
             const int32_t errNo = errno;
             std::string what("Client connect error:");
             what += strerror(errNo);
             close();
             throw CommunicationException(what);
         }
-        else
-        {
+        else {
             set_conn(get_socket());
         }
     }
@@ -289,14 +300,14 @@ public :
 
 auto Socket::__create(SocketType::type socketType) -> std::shared_ptr<Socket>
 {
-    return socketType == SocketType::SERVER ? std::shared_ptr<Socket>(new detail::Server(), 
-                                              [](detail::Server* obj){
-        obj->close();
-        delete obj;
-    }) : std::shared_ptr<Socket>(new detail::Client(), 
-                                 [](detail::Client* obj){
-        obj->close();
-        delete obj;
-    });
+    return socketType == SocketType::SERVER ? std::shared_ptr<Socket>(new detail::Server(),
+                                                  [](detail::Server* obj) {
+                                                      obj->close();
+                                                      delete obj;
+                                                  })
+                                            : std::shared_ptr<Socket>(new detail::Client(), [](detail::Client* obj) {
+                                                  obj->close();
+                                                  delete obj;
+                                              });
 };
 } // namespace common::communication

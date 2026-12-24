@@ -36,7 +36,7 @@ namespace common
  */
 class COMMON_LIB_API NonCopyable
 {
-public :
+public:
     /**
      * @brief Default constructor.
      */

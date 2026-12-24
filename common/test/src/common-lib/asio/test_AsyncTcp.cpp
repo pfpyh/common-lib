@@ -48,21 +48,22 @@ communication::Connection makeConn(uint32_t port)
 {
     communication::Connection conn;
     conn._protocol = communication::Protocol::TCP;
-    conn._address  = "127.0.0.1";
-    conn._port     = port;
+    conn._address = "127.0.0.1";
+    conn._port = port;
     return conn;
 }
 
-template<typename Predicate>
+template <typename Predicate>
 // 10s: on Windows a refused localhost connect can take over 2s to
 // report (SYN retransmission), which made the connect-error and
 // listener-release tests flaky in CI at a 2s deadline.
 bool waitUntil(Predicate pred, std::chrono::milliseconds timeout = std::chrono::seconds(10))
 {
     const auto deadline = std::chrono::steady_clock::now() + timeout;
-    while(std::chrono::steady_clock::now() < deadline)
-    {
-        if(pred()) { return true; }
+    while(std::chrono::steady_clock::now() < deadline) {
+        if(pred()) {
+            return true;
+        }
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
     return pred();
@@ -72,8 +73,14 @@ bool waitUntil(Predicate pred, std::chrono::milliseconds timeout = std::chrono::
 class test_AsyncTcp : public testing::Test
 {
 public:
-    static auto SetUpTestSuite() -> void { IOContext::get_instance()->run(); }
-    static auto TearDownTestSuite() -> void { IOContext::get_instance()->stop(); }
+    static auto SetUpTestSuite() -> void
+    {
+        IOContext::get_instance()->run();
+    }
+    static auto TearDownTestSuite() -> void
+    {
+        IOContext::get_instance()->stop();
+    }
 };
 
 TEST_F(test_AsyncTcp, small_send_receive)
@@ -82,23 +89,23 @@ TEST_F(test_AsyncTcp, small_send_receive)
     const std::vector<uint8_t> sendData = {0x01, 0x02, 0x03, 0x04, 0x05};
 
     auto receivePromise = std::make_shared<std::promise<std::vector<uint8_t>>>();
-    auto receiveFuture  = receivePromise->get_future();
-    auto promiseSet     = std::make_shared<std::atomic<bool>>(false);
+    auto receiveFuture = receivePromise->get_future();
+    auto promiseSet = std::make_shared<std::atomic<bool>>(false);
 
     auto listener = AsyncTcpListener::create(conn);
     listener->listen([receivePromise, promiseSet](std::shared_ptr<AsyncTcpSocket> client) {
         client->receive([receivePromise, promiseSet, client](const std::vector<uint8_t>& buffer) {
-            if(!promiseSet->exchange(true)) { receivePromise->set_value(buffer); }
+            if(!promiseSet->exchange(true)) {
+                receivePromise->set_value(buffer);
+            }
         });
     });
 
     auto sendPromise = std::make_shared<std::promise<void>>();
-    auto sendFuture  = sendPromise->get_future();
+    auto sendFuture = sendPromise->get_future();
     auto clientSocket = AsyncTcpSocket::create(conn);
     clientSocket->connect([clientSocket, sendData, sendPromise]() {
-        clientSocket->send(sendData, [sendPromise]([[maybe_unused]] size_t bytes) {
-            sendPromise->set_value();
-        });
+        clientSocket->send(sendData, [sendPromise]([[maybe_unused]] size_t bytes) { sendPromise->set_value(); });
     });
 
     sendFuture.wait();
@@ -115,23 +122,23 @@ TEST_F(test_AsyncTcp, large_size_buffer)
     std::iota(sendData.begin(), sendData.end(), 0);
 
     auto receivePromise = std::make_shared<std::promise<std::vector<uint8_t>>>();
-    auto receiveFuture  = receivePromise->get_future();
-    auto promiseSet     = std::make_shared<std::atomic<bool>>(false);
+    auto receiveFuture = receivePromise->get_future();
+    auto promiseSet = std::make_shared<std::atomic<bool>>(false);
 
     auto listener = AsyncTcpListener::create(conn);
     listener->listen([receivePromise, promiseSet](std::shared_ptr<AsyncTcpSocket> client) {
         client->receive([receivePromise, promiseSet, client](const std::vector<uint8_t>& buffer) {
-            if(!promiseSet->exchange(true)) { receivePromise->set_value(buffer); }
+            if(!promiseSet->exchange(true)) {
+                receivePromise->set_value(buffer);
+            }
         });
     });
 
-    auto sendPromise  = std::make_shared<std::promise<void>>();
-    auto sendFuture   = sendPromise->get_future();
+    auto sendPromise = std::make_shared<std::promise<void>>();
+    auto sendFuture = sendPromise->get_future();
     auto clientSocket = AsyncTcpSocket::create(conn);
     clientSocket->connect([clientSocket, sendData, sendPromise]() {
-        clientSocket->send(sendData, [sendPromise]([[maybe_unused]] size_t bytes) {
-            sendPromise->set_value();
-        });
+        clientSocket->send(sendData, [sendPromise]([[maybe_unused]] size_t bytes) { sendPromise->set_value(); });
     });
 
     sendFuture.wait();
@@ -142,40 +149,39 @@ TEST_F(test_AsyncTcp, large_size_buffer)
 
 TEST_F(test_AsyncTcp, multiple_messages_ordered)
 {
-    const auto conn        = makeConn(31002);
-    const int  messageCount = 5;
+    const auto conn = makeConn(31002);
+    const int messageCount = 5;
 
     auto receivedMessages = std::make_shared<std::vector<std::vector<uint8_t>>>();
-    auto mu               = std::make_shared<std::mutex>();
-    auto donePromise      = std::make_shared<std::promise<void>>();
-    auto doneFuture       = donePromise->get_future();
-    auto promiseSet       = std::make_shared<std::atomic<bool>>(false);
+    auto mu = std::make_shared<std::mutex>();
+    auto donePromise = std::make_shared<std::promise<void>>();
+    auto doneFuture = donePromise->get_future();
+    auto promiseSet = std::make_shared<std::atomic<bool>>(false);
 
     auto listener = AsyncTcpListener::create(conn);
-    listener->listen([receivedMessages, mu, donePromise, promiseSet, messageCount]
-                     (std::shared_ptr<AsyncTcpSocket> client) {
-        client->receive([receivedMessages, mu, donePromise, promiseSet, messageCount, client]
-                        (const std::vector<uint8_t>& buffer) {
-            std::lock_guard<std::mutex> lock(*mu);
-            receivedMessages->push_back(buffer);
-            if(static_cast<int>(receivedMessages->size()) == messageCount)
-            {
-                if(!promiseSet->exchange(true)) { donePromise->set_value(); }
-            }
+    listener->listen(
+        [receivedMessages, mu, donePromise, promiseSet, messageCount](std::shared_ptr<AsyncTcpSocket> client) {
+            client->receive([receivedMessages, mu, donePromise, promiseSet, messageCount, client](
+                                const std::vector<uint8_t>& buffer) {
+                std::lock_guard<std::mutex> lock(*mu);
+                receivedMessages->push_back(buffer);
+                if(static_cast<int>(receivedMessages->size()) == messageCount) {
+                    if(!promiseSet->exchange(true)) {
+                        donePromise->set_value();
+                    }
+                }
+            });
         });
-    });
 
     auto clientSocket = AsyncTcpSocket::create(conn);
     auto allSentPromise = std::make_shared<std::promise<void>>();
-    auto allSentFuture  = allSentPromise->get_future();
+    auto allSentFuture = allSentPromise->get_future();
 
     clientSocket->connect([clientSocket, messageCount, allSentPromise]() {
         auto counter = std::make_shared<std::atomic<int>>(0);
-        for(int i = 0; i < messageCount; ++i)
-        {
+        for(int i = 0; i < messageCount; ++i) {
             std::vector<uint8_t> msg = {static_cast<uint8_t>(i)};
-            clientSocket->send(msg, [counter, messageCount, allSentPromise]
-                               ([[maybe_unused]] size_t bytes) {
+            clientSocket->send(msg, [counter, messageCount, allSentPromise]([[maybe_unused]] size_t bytes) {
                 if(counter->fetch_add(1) + 1 == messageCount)
                     allSentPromise->set_value();
             });
@@ -186,8 +192,7 @@ TEST_F(test_AsyncTcp, multiple_messages_ordered)
     doneFuture.wait();
 
     ASSERT_EQ(static_cast<int>(receivedMessages->size()), messageCount);
-    for(int i = 0; i < messageCount; ++i)
-    {
+    for(int i = 0; i < messageCount; ++i) {
         EXPECT_EQ((*receivedMessages)[i], std::vector<uint8_t>{static_cast<uint8_t>(i)});
     }
 
@@ -198,20 +203,20 @@ TEST_F(test_AsyncTcp, connect_to_invalid_address)
 {
     communication::Connection conn;
     conn._protocol = communication::Protocol::TCP;
-    conn._address  = "127.0.0.1";
-    conn._port     = 39999;
+    conn._address = "127.0.0.1";
+    conn._port = 39999;
 
     auto errorPromise = std::make_shared<std::promise<bool>>();
-    auto errorFuture  = errorPromise->get_future();
-    auto promiseSet   = std::make_shared<std::atomic<bool>>(false);
+    auto errorFuture = errorPromise->get_future();
+    auto promiseSet = std::make_shared<std::atomic<bool>>(false);
 
     auto clientSocket = AsyncTcpSocket::create(conn);
-    clientSocket->connect(
-        []() { FAIL() << "Should not connect"; },
+    clientSocket->connect([]() { FAIL() << "Should not connect"; },
         [errorPromise, promiseSet](const auto&) {
-            if(!promiseSet->exchange(true)) { errorPromise->set_value(true); }
-        }
-    );
+            if(!promiseSet->exchange(true)) {
+                errorPromise->set_value(true);
+            }
+        });
 
     EXPECT_TRUE(errorFuture.get());
 }
@@ -221,26 +226,25 @@ TEST_F(test_AsyncTcp, disconnect_triggers_eof_on_receiver)
     const auto conn = makeConn(31003);
 
     auto eofPromise = std::make_shared<std::promise<bool>>();
-    auto eofFuture  = eofPromise->get_future();
+    auto eofFuture = eofPromise->get_future();
     auto promiseSet = std::make_shared<std::atomic<bool>>(false);
 
     auto listener = AsyncTcpListener::create(conn);
     listener->listen([eofPromise, promiseSet](std::shared_ptr<AsyncTcpSocket> client) {
-        client->receive(
-            [client]([[maybe_unused]] const std::vector<uint8_t>& buffer) {},
+        client->receive([client]([[maybe_unused]] const std::vector<uint8_t>& buffer) {},
             [eofPromise, promiseSet](const auto& ec) {
                 LogInfo << "Called:" << ec;
-                if(ec == ErrorCode::END_OF_FILE || ec == ErrorCode::CONNECTION_LOST)
-                {
-                    if(!promiseSet->exchange(true)) { eofPromise->set_value(true); }
+                if(ec == ErrorCode::END_OF_FILE || ec == ErrorCode::CONNECTION_LOST) {
+                    if(!promiseSet->exchange(true)) {
+                        eofPromise->set_value(true);
+                    }
                 }
-            }
-        );
+            });
     });
 
     auto connectPromise = std::make_shared<std::promise<void>>();
-    auto connectFuture  = connectPromise->get_future();
-    auto clientSocket   = AsyncTcpSocket::create(conn);
+    auto connectFuture = connectPromise->get_future();
+    auto clientSocket = AsyncTcpSocket::create(conn);
     clientSocket->connect([connectPromise]() { connectPromise->set_value(); });
     connectFuture.wait();
 
@@ -260,16 +264,14 @@ TEST_F(test_AsyncTcp, double_connect_is_ignored)
 
     auto connectCount = std::make_shared<std::atomic<int>>(0);
     auto firstConnect = std::make_shared<std::promise<void>>();
-    auto firstFuture  = firstConnect->get_future();
+    auto firstFuture = firstConnect->get_future();
 
     auto clientSocket = AsyncTcpSocket::create(conn);
     clientSocket->connect([clientSocket, connectCount, firstConnect, conn]() {
         connectCount->fetch_add(1);
         firstConnect->set_value();
 
-        clientSocket->connect([connectCount]() {
-            connectCount->fetch_add(1);
-        });
+        clientSocket->connect([connectCount]() { connectCount->fetch_add(1); });
     });
 
     firstFuture.wait();
@@ -288,25 +290,25 @@ TEST_F(test_AsyncTcp, receive_release_destroys_socket_without_error)
     const auto conn = makeConn(31010);
 
     auto receiveCount = std::make_shared<std::atomic<int>>(0);
-    auto errorCount   = std::make_shared<std::atomic<int>>(0);
-    auto accepted     = std::make_shared<std::promise<std::shared_ptr<AsyncTcpSocket>>>();
+    auto errorCount = std::make_shared<std::atomic<int>>(0);
+    auto accepted = std::make_shared<std::promise<std::shared_ptr<AsyncTcpSocket>>>();
     auto acceptedFuture = accepted->get_future();
-    auto promiseSet   = std::make_shared<std::atomic<bool>>(false);
+    auto promiseSet = std::make_shared<std::atomic<bool>>(false);
 
     auto listener = AsyncTcpListener::create(conn);
-    listener->listen([accepted, promiseSet, receiveCount, errorCount]
-                     (std::shared_ptr<AsyncTcpSocket> client) {
+    listener->listen([accepted, promiseSet, receiveCount, errorCount](std::shared_ptr<AsyncTcpSocket> client) {
         // Deliberately do not capture client in the receive callbacks:
         // only the reference handed to the test keeps the socket alive.
-        client->receive(
-            [receiveCount](const std::vector<uint8_t>&) { receiveCount->fetch_add(1); },
+        client->receive([receiveCount](const std::vector<uint8_t>&) { receiveCount->fetch_add(1); },
             [errorCount](const auto&) { errorCount->fetch_add(1); });
-        if(!promiseSet->exchange(true)) { accepted->set_value(client); }
+        if(!promiseSet->exchange(true)) {
+            accepted->set_value(client);
+        }
     });
 
     auto clientSocket = AsyncTcpSocket::create(conn);
     auto connectPromise = std::make_shared<std::promise<void>>();
-    auto connectFuture  = connectPromise->get_future();
+    auto connectFuture = connectPromise->get_future();
     clientSocket->connect([connectPromise]() { connectPromise->set_value(); });
     connectFuture.wait();
 
@@ -332,18 +334,18 @@ TEST_F(test_AsyncTcp, receive_release_during_payload_destroys_socket_without_err
     const auto conn = makeConn(31011);
 
     auto receiveCount = std::make_shared<std::atomic<int>>(0);
-    auto errorCount   = std::make_shared<std::atomic<int>>(0);
-    auto accepted     = std::make_shared<std::promise<std::shared_ptr<AsyncTcpSocket>>>();
+    auto errorCount = std::make_shared<std::atomic<int>>(0);
+    auto accepted = std::make_shared<std::promise<std::shared_ptr<AsyncTcpSocket>>>();
     auto acceptedFuture = accepted->get_future();
-    auto promiseSet   = std::make_shared<std::atomic<bool>>(false);
+    auto promiseSet = std::make_shared<std::atomic<bool>>(false);
 
     auto listener = AsyncTcpListener::create(conn);
-    listener->listen([accepted, promiseSet, receiveCount, errorCount]
-                     (std::shared_ptr<AsyncTcpSocket> client) {
-        client->receive(
-            [receiveCount](const std::vector<uint8_t>&) { receiveCount->fetch_add(1); },
+    listener->listen([accepted, promiseSet, receiveCount, errorCount](std::shared_ptr<AsyncTcpSocket> client) {
+        client->receive([receiveCount](const std::vector<uint8_t>&) { receiveCount->fetch_add(1); },
             [errorCount](const auto&) { errorCount->fetch_add(1); });
-        if(!promiseSet->exchange(true)) { accepted->set_value(client); }
+        if(!promiseSet->exchange(true)) {
+            accepted->set_value(client);
+        }
     });
 
     // Raw peer: send a header declaring 10 payload bytes, then only 2.
@@ -378,22 +380,21 @@ TEST_F(test_AsyncTcp, disconnect_during_receive_does_not_call_on_error)
     const auto conn = makeConn(31012);
 
     auto errorCount = std::make_shared<std::atomic<int>>(0);
-    auto accepted   = std::make_shared<std::promise<std::shared_ptr<AsyncTcpSocket>>>();
+    auto accepted = std::make_shared<std::promise<std::shared_ptr<AsyncTcpSocket>>>();
     auto acceptedFuture = accepted->get_future();
     auto promiseSet = std::make_shared<std::atomic<bool>>(false);
 
     auto listener = AsyncTcpListener::create(conn);
-    listener->listen([accepted, promiseSet, errorCount]
-                     (std::shared_ptr<AsyncTcpSocket> client) {
-        client->receive(
-            [](const std::vector<uint8_t>&) {},
-            [errorCount](const auto&) { errorCount->fetch_add(1); });
-        if(!promiseSet->exchange(true)) { accepted->set_value(client); }
+    listener->listen([accepted, promiseSet, errorCount](std::shared_ptr<AsyncTcpSocket> client) {
+        client->receive([](const std::vector<uint8_t>&) {}, [errorCount](const auto&) { errorCount->fetch_add(1); });
+        if(!promiseSet->exchange(true)) {
+            accepted->set_value(client);
+        }
     });
 
     auto clientSocket = AsyncTcpSocket::create(conn);
     auto connectPromise = std::make_shared<std::promise<void>>();
-    auto connectFuture  = connectPromise->get_future();
+    auto connectFuture = connectPromise->get_future();
     clientSocket->connect([connectPromise]() { connectPromise->set_value(); });
     connectFuture.wait();
 
@@ -412,17 +413,16 @@ TEST_F(test_AsyncTcp, disconnect_during_payload_does_not_call_on_error)
     const auto conn = makeConn(31013);
 
     auto errorCount = std::make_shared<std::atomic<int>>(0);
-    auto accepted   = std::make_shared<std::promise<std::shared_ptr<AsyncTcpSocket>>>();
+    auto accepted = std::make_shared<std::promise<std::shared_ptr<AsyncTcpSocket>>>();
     auto acceptedFuture = accepted->get_future();
     auto promiseSet = std::make_shared<std::atomic<bool>>(false);
 
     auto listener = AsyncTcpListener::create(conn);
-    listener->listen([accepted, promiseSet, errorCount]
-                     (std::shared_ptr<AsyncTcpSocket> client) {
-        client->receive(
-            [](const std::vector<uint8_t>&) {},
-            [errorCount](const auto&) { errorCount->fetch_add(1); });
-        if(!promiseSet->exchange(true)) { accepted->set_value(client); }
+    listener->listen([accepted, promiseSet, errorCount](std::shared_ptr<AsyncTcpSocket> client) {
+        client->receive([](const std::vector<uint8_t>&) {}, [errorCount](const auto&) { errorCount->fetch_add(1); });
+        if(!promiseSet->exchange(true)) {
+            accepted->set_value(client);
+        }
     });
 
     ::asio::ip::tcp::socket raw(IOContext::get_instance()->get_context());
@@ -453,14 +453,13 @@ TEST_F(test_AsyncTcp, connect_release_before_completion_still_calls_back)
     listener->listen([](std::shared_ptr<AsyncTcpSocket>) {});
 
     auto connectCount = std::make_shared<std::atomic<int>>(0);
-    auto errorCount   = std::make_shared<std::atomic<int>>(0);
+    auto errorCount = std::make_shared<std::atomic<int>>(0);
 
     auto clientSocket = AsyncTcpSocket::create(conn);
     std::weak_ptr<AsyncTcpSocket> weakClient = clientSocket;
     // The callbacks deliberately do not capture clientSocket.
     clientSocket->connect(
-        [connectCount]() { connectCount->fetch_add(1); },
-        [errorCount](const auto&) { errorCount->fetch_add(1); });
+        [connectCount]() { connectCount->fetch_add(1); }, [errorCount](const auto&) { errorCount->fetch_add(1); });
     clientSocket.reset();
 
     EXPECT_TRUE(waitUntil([connectCount]() { return connectCount->load() == 1; }));
@@ -476,13 +475,12 @@ TEST_F(test_AsyncTcp, connect_error_release_before_completion_still_calls_back)
     const auto conn = makeConn(31015); // nothing listens here
 
     auto connectCount = std::make_shared<std::atomic<int>>(0);
-    auto errorCount   = std::make_shared<std::atomic<int>>(0);
+    auto errorCount = std::make_shared<std::atomic<int>>(0);
 
     auto clientSocket = AsyncTcpSocket::create(conn);
     std::weak_ptr<AsyncTcpSocket> weakClient = clientSocket;
     clientSocket->connect(
-        [connectCount]() { connectCount->fetch_add(1); },
-        [errorCount](const auto&) { errorCount->fetch_add(1); });
+        [connectCount]() { connectCount->fetch_add(1); }, [errorCount](const auto&) { errorCount->fetch_add(1); });
     clientSocket.reset();
 
     EXPECT_TRUE(waitUntil([errorCount]() { return errorCount->load() == 1; }));
@@ -501,20 +499,17 @@ TEST_F(test_AsyncTcp, listener_release_without_stop_closes_port)
 
     auto listener = AsyncTcpListener::create(conn);
     std::weak_ptr<AsyncTcpListener> weakListener = listener;
-    listener->listen([acceptCount](std::shared_ptr<AsyncTcpSocket>) {
-        acceptCount->fetch_add(1);
-    });
+    listener->listen([acceptCount](std::shared_ptr<AsyncTcpSocket>) { acceptCount->fetch_add(1); });
     listener.reset(); // no stop()
 
     EXPECT_TRUE(waitUntil([&weakListener]() { return weakListener.expired(); }))
         << "accept loop kept the listener alive after the last reference was released";
 
     auto connectCount = std::make_shared<std::atomic<int>>(0);
-    auto errorCount   = std::make_shared<std::atomic<int>>(0);
+    auto errorCount = std::make_shared<std::atomic<int>>(0);
     auto clientSocket = AsyncTcpSocket::create(conn);
     clientSocket->connect(
-        [connectCount]() { connectCount->fetch_add(1); },
-        [errorCount](const auto&) { errorCount->fetch_add(1); });
+        [connectCount]() { connectCount->fetch_add(1); }, [errorCount](const auto&) { errorCount->fetch_add(1); });
 
     EXPECT_TRUE(waitUntil([errorCount]() { return errorCount->load() == 1; }));
     EXPECT_EQ(connectCount->load(), 0);
@@ -526,53 +521,48 @@ TEST_F(test_AsyncTcp, listener_release_without_stop_closes_port)
 // interleaving shows up as a corrupted (mixed-byte) or mis-sized message.
 TEST_F(test_AsyncTcp, concurrent_sends_do_not_interleave_frames)
 {
-    const auto conn         = makeConn(31017);
-    const int  threadCount  = 8;
-    const int  perThread    = 10;
-    const int  messageCount = threadCount * perThread;
+    const auto conn = makeConn(31017);
+    const int threadCount = 8;
+    const int perThread = 10;
+    const int messageCount = threadCount * perThread;
     const size_t messageSize = 64 * 1024;
 
     auto received = std::make_shared<std::vector<std::vector<uint8_t>>>();
-    auto mu       = std::make_shared<std::mutex>();
-    auto done     = std::make_shared<std::promise<void>>();
+    auto mu = std::make_shared<std::mutex>();
+    auto done = std::make_shared<std::promise<void>>();
     auto doneFuture = done->get_future();
-    auto doneSet  = std::make_shared<std::atomic<bool>>(false);
+    auto doneSet = std::make_shared<std::atomic<bool>>(false);
 
     auto listener = AsyncTcpListener::create(conn);
-    listener->listen([received, mu, done, doneSet, messageCount]
-                     (std::shared_ptr<AsyncTcpSocket> client) {
-        client->receive([received, mu, done, doneSet, messageCount, client]
-                        (const std::vector<uint8_t>& buffer) {
+    listener->listen([received, mu, done, doneSet, messageCount](std::shared_ptr<AsyncTcpSocket> client) {
+        client->receive([received, mu, done, doneSet, messageCount, client](const std::vector<uint8_t>& buffer) {
             std::lock_guard<std::mutex> lock(*mu);
             received->push_back(buffer);
-            if(static_cast<int>(received->size()) == messageCount &&
-               !doneSet->exchange(true))
-            {
+            if(static_cast<int>(received->size()) == messageCount && !doneSet->exchange(true)) {
                 done->set_value();
             }
         });
     });
 
     auto clientSocket = AsyncTcpSocket::create(conn);
-    auto connected    = std::make_shared<std::promise<void>>();
+    auto connected = std::make_shared<std::promise<void>>();
     auto connectedFuture = connected->get_future();
     clientSocket->connect([connected]() { connected->set_value(); });
     connectedFuture.wait();
 
     auto sendErrors = std::make_shared<std::atomic<int>>(0);
     std::vector<std::thread> senders;
-    for(int t = 0; t < threadCount; ++t)
-    {
+    for(int t = 0; t < threadCount; ++t) {
         senders.emplace_back([clientSocket, sendErrors, t, perThread, messageSize]() {
             const std::vector<uint8_t> msg(messageSize, static_cast<uint8_t>(t + 1));
-            for(int i = 0; i < perThread; ++i)
-            {
-                clientSocket->send(msg, nullptr,
-                                   [sendErrors](const auto&) { sendErrors->fetch_add(1); });
+            for(int i = 0; i < perThread; ++i) {
+                clientSocket->send(msg, nullptr, [sendErrors](const auto&) { sendErrors->fetch_add(1); });
             }
         });
     }
-    for(auto& sender : senders) { sender.join(); }
+    for(auto& sender : senders) {
+        sender.join();
+    }
 
     ASSERT_TRUE(waitUntil([received, mu, messageCount]() {
         std::lock_guard<std::mutex> lock(*mu);
@@ -582,18 +572,18 @@ TEST_F(test_AsyncTcp, concurrent_sends_do_not_interleave_frames)
 
     std::lock_guard<std::mutex> lock(*mu);
     std::vector<int> counts(threadCount + 1, 0);
-    for(const auto& msg : *received)
-    {
+    for(const auto& msg : *received) {
         ASSERT_EQ(msg.size(), messageSize);
         const auto value = msg.front();
         ASSERT_GE(value, 1);
         ASSERT_LE(value, threadCount);
-        EXPECT_TRUE(std::all_of(msg.begin(), msg.end(),
-                                [value](uint8_t byte) { return byte == value; }))
+        EXPECT_TRUE(std::all_of(msg.begin(), msg.end(), [value](uint8_t byte) { return byte == value; }))
             << "frame interleaved with another send";
         counts[value]++;
     }
-    for(int t = 1; t <= threadCount; ++t) { EXPECT_EQ(counts[t], perThread); }
+    for(int t = 1; t <= threadCount; ++t) {
+        EXPECT_EQ(counts[t], perThread);
+    }
 
     listener->stop();
 }

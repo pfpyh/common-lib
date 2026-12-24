@@ -28,12 +28,12 @@ SOFTWARE.
 #include "common/Factory.hpp"
 
 #if defined(WINDOWS)
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
+    #define WIN32_LEAN_AND_MEAN
+    #include <windows.h>
 #elif defined(LINUX)
-#include <fcntl.h>
-#include <unistd.h>
-#include <termios.h>
+    #include <fcntl.h>
+    #include <unistd.h>
+    #include <termios.h>
 #endif
 
 namespace common::communication
@@ -46,14 +46,15 @@ struct EscapeSequence
 {
     enum type : uint8_t
     {
-        NULL_END = 0,     /*  \0  */
-        LINE_FEED,        /*  \n  */
-        CARRIAGE_RETURN,  /* \r\n */
+        NULL_END = 0,    /*  \0  */
+        LINE_FEED,       /*  \n  */
+        CARRIAGE_RETURN, /* \r\n */
         MAX,
     };
 };
 
-inline constexpr auto get_default_escape() noexcept {
+inline constexpr auto get_default_escape() noexcept
+{
 #if defined(WINDOWS)
     return EscapeSequence::CARRIAGE_RETURN;
 #else
@@ -70,12 +71,11 @@ inline constexpr auto get_default_escape() noexcept {
  * @warning Ensure proper resource management by calling close() before destruction.
  *          The destructor will automatically close open connections.
  */
-class COMMON_LIB_API Uart : public BaseSerial
-                          , public Factory<Uart>
+class COMMON_LIB_API Uart : public BaseSerial, public Factory<Uart>
 {
     friend class Factory<Uart>;
 
-public :
+public:
     /**
      * @brief Reads data from the serial port
      * 
@@ -135,7 +135,7 @@ public :
      */
     virtual auto write(const char* buffer, size_t size) noexcept -> bool = 0;
 
-private :
+private:
     /**
      * @brief Factory method for creating Uart instances
      * 
@@ -152,14 +152,13 @@ private :
      * @note The returned instance must call open() before performing I/O operations.
      *       The serial handler is automatically created and managed internally.
      */
-    static auto __create(const std::string& port,
-                         const Baudrate baudrate,
-                         const uint8_t mode) noexcept -> std::shared_ptr<Uart>;
+    static auto __create(const std::string& port, const Baudrate baudrate, const uint8_t mode) noexcept
+        -> std::shared_ptr<Uart>;
 };
 
 class COMMON_LIB_API Baudrate
 {
-public :
+public:
     enum type : uint8_t
     {
         _9600,
@@ -171,13 +170,12 @@ public :
 
     type _value = _9600;
 
-public :
+public:
     Baudrate() = default;
     Baudrate(const type value) : _value(value) {};
     Baudrate(const uint32_t value)
     {
-        switch(value)
-        {
+        switch(value) {
             case 9600:
                 _value = _9600;
                 break;
@@ -211,41 +209,56 @@ public :
 
     auto uint32_t() const
     {
-        switch(_value)
-        {
-            case _9600 : return 9600;
-            case _19200 : return 19200;
-            case _38400 : return 38400;
-            case _57600 : return 57600;
-            case _115200 : return 115200;
-            default : return 0;
+        switch(_value) {
+            case _9600:
+                return 9600;
+            case _19200:
+                return 19200;
+            case _38400:
+                return 38400;
+            case _57600:
+                return 57600;
+            case _115200:
+                return 115200;
+            default:
+                return 0;
         }
     }
 
 #if defined(WINDOWS)
     auto to_speed() const -> int32_t
     {
-        switch (_value)
-        {
-            case Baudrate::_9600: return CBR_9600;
-            case Baudrate::_19200: return CBR_19200;
-            case Baudrate::_38400: return CBR_38400;
-            case Baudrate::_57600: return CBR_57600;
-            case Baudrate::_115200: return CBR_115200;
-            default: return CBR_9600;
+        switch(_value) {
+            case Baudrate::_9600:
+                return CBR_9600;
+            case Baudrate::_19200:
+                return CBR_19200;
+            case Baudrate::_38400:
+                return CBR_38400;
+            case Baudrate::_57600:
+                return CBR_57600;
+            case Baudrate::_115200:
+                return CBR_115200;
+            default:
+                return CBR_9600;
         };
     }
 #elif defined(LINUX)
     auto to_speed() const -> speed_t
     {
-        switch (_value)
-        {
-            case Baudrate::_9600: return B9600;
-            case Baudrate::_19200: return B19200;
-            case Baudrate::_38400: return B38400;
-            case Baudrate::_57600: return B57600;
-            case Baudrate::_115200: return B115200;
-            default: return B9600;
+        switch(_value) {
+            case Baudrate::_9600:
+                return B9600;
+            case Baudrate::_19200:
+                return B19200;
+            case Baudrate::_38400:
+                return B38400;
+            case Baudrate::_57600:
+                return B57600;
+            case Baudrate::_115200:
+                return B115200;
+            default:
+                return B9600;
         }
     }
 #endif

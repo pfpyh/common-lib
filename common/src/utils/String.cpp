@@ -32,11 +32,11 @@ namespace common::utils
 auto string_to_hex(const std::string& str) -> std::string
 {
     std::stringstream ss;
-    for (unsigned char c : str) {
+    for(unsigned char c : str) {
         ss << "0x" << std::hex << std::uppercase << std::setfill('0') << std::setw(2) << static_cast<int>(c) << " ";
     }
     std::string result = ss.str();
-    if (!result.empty()) {
+    if(!result.empty()) {
         result.pop_back();
     }
     return result;
