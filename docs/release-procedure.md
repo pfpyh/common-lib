@@ -29,9 +29,12 @@ Releases are cut from a `release/<version>` branch and merged into
 4. Open a pull request from `release/<version>` into `main` and merge
    it as a merge commit (not squash), so the release history stays
    visible. Precedent: 0.0.3, PR #21, merge commit `2f73abe`.
-5. Verify the `main` CI run: every job must succeed, including jobs
-   whose failure would be masked by `continue-on-error`. A masked
-   failure is a failure; do not tag until `main` is clean.
+5. Verify the `main` CI run: all blocking (required check) CI jobs
+   must succeed, including any whose failure would be masked by
+   `continue-on-error`. A masked blocking failure is a failure; do
+   not tag until `main` is clean. Non-blocking/report-only jobs
+   (for example clang-tidy until COMMO-68 lands) are advisory and
+   do not gate the tag.
 6. Tag the `main` merge commit as `v<version>` and push the tag.
    Tags are immutable: never move or delete a published tag. If a
    release is broken, ship a new patch version instead.
