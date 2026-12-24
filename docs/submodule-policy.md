@@ -37,8 +37,11 @@ Update this list whenever a pin moves.
   revision in the fork first, then move the pin. If a patch is no
   longer needed, drop it and update the table above.
 - Compatibility checks required before merge:
-  - the full CI job set passes, including the sanitizer and coverage
-    jobs, with no failure hidden by `continue-on-error`;
+  - all blocking (required check) CI jobs pass, including the
+    sanitizer and coverage jobs, with no failure hidden by
+    `continue-on-error`; non-blocking/report-only jobs (for example
+    clang-tidy until COMMO-68 lands) are advisory and do not gate
+    the merge;
   - the new revision still builds as C++17 on Linux and Windows;
   - public headers still compile standalone (the
     `test-standalone-headers` target);
