@@ -141,3 +141,72 @@ jobs:
           cmake -B build .
           cmake --build build --config Release -j2
           ctest --test-dir build/ -C Release --output-on-failure --timeout 60 --schedule-random -j2
+
+  # Release (-O2/NDEBUG) build + tests on Linux. Catches optimizer-only issues
+  # (UB, uninitialized reads, assert-only side effects) that the Debug jobs miss.
+  # Not a required check (COMMO-67).
+  build-release-linux-amd64-job:
+    needs: build-linux-amd64-job
+    runs-on: linux-amd64
+    timeout-minutes: 20
+    container:
+      image: ghcr.io/pfpyh/dev-linux-amd64:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+
+    steps:
+      - name: fetch
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
+          fetch-depth: 0
+      - name: Build
+        run: |
+          mkdir build
+          cmake -B build -DCMAKE_BUILD_TYPE=Release .
+          cmake --build build -j2
+      - name: Test
+        run: |
+          ctest --test-dir build/ --output-on-failure --timeout 60 --schedule-random -j2
+
+  # clang-tidy static analysis. Report only: gate is deferred, so failures never
+  # fail the workflow (continue-on-error) and this job is not a required check.
+  clang-tidy-linux-amd64-job:
+    needs: build-linux-amd64-job
+    runs-on: linux-amd64
+    timeout-minutes: 30
+    continue-on-error: true
+    container:
+      image: ghcr.io/pfpyh/dev-linux-amd64:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+
+    steps:
+      - name: fetch
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
+          fetch-depth: 0
+      - name: Configure and build (generates flatbuffers headers)
+        run: |
+          mkdir build
+          cmake -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON .
+          cmake --build build -j2
+      - name: clang-tidy
+        run: |
+          if ! command -v clang-tidy >/dev/null 2>&1; then
+            echo "::warning::clang-tidy is not installed in the build image"
+            exit 1
+          fi
+          find common extension -name '*.cpp' -not -path '*/test/*' -not -path '*/tests/*' -print0 \
+            | xargs -0 -r clang-tidy -p build --quiet 2>&1 | tee clang-tidy.log
+      - name: Upload
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: clang-tidy-report
+          path: clang-tidy.log
+          if-no-files-found: ignore
+          retention-days: 7
