@@ -18,9 +18,9 @@
 #   3. Add the line as "active" with the failing run id/date and the work item id.
 #
 # Releasing a test
-#   The root cause is fixed and the test passed in at least 20 consecutive CI runs
+#   The root cause is fixed and the test passed in at least 100 consecutive CI runs
 #   (or the test was deleted). Change the status to "released" and add the fixing
 #   work item/PR. Do not delete released lines; they are the history.
 #
 # Entries
-test_Event.async_event | released | COMMO-70: fixed port 38001 and a 1s future timeout made it fail in the Release job (run 51514239451, same commit passed on re-run). Fixed by a dynamic port and a 10s wait in COMMO-70/COMMO-71.
+test_Event.async_event | active | COMMO-70: fixed port 38001 and a 1s future timeout made it fail in the Release job (run 51514239451, same commit passed on re-run). Fixed by a dynamic port and a 10s wait in COMMO-70/COMMO-71; stays active until it passes 100 consecutive CI runs (release decided separately).
