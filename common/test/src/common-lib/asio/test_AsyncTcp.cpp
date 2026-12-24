@@ -28,6 +28,8 @@ SOFTWARE.
 #include "common/asio/AsyncTcp.hpp"
 #include "common/Logger.hpp"
 
+#include "test_Port.hpp"
+
 #include <asio/connect.hpp>
 #include <asio/ip/tcp.hpp>
 #include <asio/write.hpp>
@@ -85,7 +87,7 @@ public:
 
 TEST_F(test_AsyncTcp, small_send_receive)
 {
-    const auto conn = makeConn(31000);
+    const auto conn = makeConn(test_util::findFreeTcpPort());
     const std::vector<uint8_t> sendData = {0x01, 0x02, 0x03, 0x04, 0x05};
 
     auto receivePromise = std::make_shared<std::promise<std::vector<uint8_t>>>();
@@ -116,7 +118,7 @@ TEST_F(test_AsyncTcp, small_send_receive)
 
 TEST_F(test_AsyncTcp, large_size_buffer)
 {
-    const auto conn = makeConn(31001);
+    const auto conn = makeConn(test_util::findFreeTcpPort());
 
     std::vector<uint8_t> sendData(10000);
     std::iota(sendData.begin(), sendData.end(), 0);
@@ -149,7 +151,7 @@ TEST_F(test_AsyncTcp, large_size_buffer)
 
 TEST_F(test_AsyncTcp, multiple_messages_ordered)
 {
-    const auto conn = makeConn(31002);
+    const auto conn = makeConn(test_util::findFreeTcpPort());
     const int messageCount = 5;
 
     auto receivedMessages = std::make_shared<std::vector<std::vector<uint8_t>>>();
@@ -204,7 +206,7 @@ TEST_F(test_AsyncTcp, connect_to_invalid_address)
     communication::Connection conn;
     conn._protocol = communication::Protocol::TCP;
     conn._address = "127.0.0.1";
-    conn._port = 39999;
+    conn._port = test_util::findFreeTcpPort(); // nothing listens here
 
     auto errorPromise = std::make_shared<std::promise<bool>>();
     auto errorFuture = errorPromise->get_future();
@@ -223,7 +225,7 @@ TEST_F(test_AsyncTcp, connect_to_invalid_address)
 
 TEST_F(test_AsyncTcp, disconnect_triggers_eof_on_receiver)
 {
-    const auto conn = makeConn(31003);
+    const auto conn = makeConn(test_util::findFreeTcpPort());
 
     auto eofPromise = std::make_shared<std::promise<bool>>();
     auto eofFuture = eofPromise->get_future();
@@ -257,7 +259,7 @@ TEST_F(test_AsyncTcp, disconnect_triggers_eof_on_receiver)
 
 TEST_F(test_AsyncTcp, double_connect_is_ignored)
 {
-    const auto conn = makeConn(31004);
+    const auto conn = makeConn(test_util::findFreeTcpPort());
 
     auto listener = AsyncTcpListener::create(conn);
     listener->listen([]([[maybe_unused]] std::shared_ptr<AsyncTcpSocket> client) {});
@@ -287,7 +289,7 @@ TEST_F(test_AsyncTcp, double_connect_is_ignored)
 // and neither callback fires afterwards.
 TEST_F(test_AsyncTcp, receive_release_destroys_socket_without_error)
 {
-    const auto conn = makeConn(31010);
+    const auto conn = makeConn(test_util::findFreeTcpPort());
 
     auto receiveCount = std::make_shared<std::atomic<int>>(0);
     auto errorCount = std::make_shared<std::atomic<int>>(0);
@@ -331,7 +333,7 @@ TEST_F(test_AsyncTcp, receive_release_destroys_socket_without_error)
 // (header already consumed, payload incomplete).
 TEST_F(test_AsyncTcp, receive_release_during_payload_destroys_socket_without_error)
 {
-    const auto conn = makeConn(31011);
+    const auto conn = makeConn(test_util::findFreeTcpPort());
 
     auto receiveCount = std::make_shared<std::atomic<int>>(0);
     auto errorCount = std::make_shared<std::atomic<int>>(0);
@@ -377,7 +379,7 @@ TEST_F(test_AsyncTcp, receive_release_during_payload_destroys_socket_without_err
 // shutdown and must not invoke onError (header phase).
 TEST_F(test_AsyncTcp, disconnect_during_receive_does_not_call_on_error)
 {
-    const auto conn = makeConn(31012);
+    const auto conn = makeConn(test_util::findFreeTcpPort());
 
     auto errorCount = std::make_shared<std::atomic<int>>(0);
     auto accepted = std::make_shared<std::promise<std::shared_ptr<AsyncTcpSocket>>>();
@@ -410,7 +412,7 @@ TEST_F(test_AsyncTcp, disconnect_during_receive_does_not_call_on_error)
 // COMMO-51: disconnect() during the payload phase is silent as well.
 TEST_F(test_AsyncTcp, disconnect_during_payload_does_not_call_on_error)
 {
-    const auto conn = makeConn(31013);
+    const auto conn = makeConn(test_util::findFreeTcpPort());
 
     auto errorCount = std::make_shared<std::atomic<int>>(0);
     auto accepted = std::make_shared<std::promise<std::shared_ptr<AsyncTcpSocket>>>();
@@ -447,7 +449,7 @@ TEST_F(test_AsyncTcp, disconnect_during_payload_does_not_call_on_error)
 // reference immediately after connect().
 TEST_F(test_AsyncTcp, connect_release_before_completion_still_calls_back)
 {
-    const auto conn = makeConn(31014);
+    const auto conn = makeConn(test_util::findFreeTcpPort());
 
     auto listener = AsyncTcpListener::create(conn);
     listener->listen([](std::shared_ptr<AsyncTcpSocket>) {});
@@ -472,7 +474,7 @@ TEST_F(test_AsyncTcp, connect_release_before_completion_still_calls_back)
 
 TEST_F(test_AsyncTcp, connect_error_release_before_completion_still_calls_back)
 {
-    const auto conn = makeConn(31015); // nothing listens here
+    const auto conn = makeConn(test_util::findFreeTcpPort()); // nothing listens here
 
     auto connectCount = std::make_shared<std::atomic<int>>(0);
     auto errorCount = std::make_shared<std::atomic<int>>(0);
@@ -493,7 +495,7 @@ TEST_F(test_AsyncTcp, connect_error_release_before_completion_still_calls_back)
 // port, and later connection attempts are refused.
 TEST_F(test_AsyncTcp, listener_release_without_stop_closes_port)
 {
-    const auto conn = makeConn(31016);
+    const auto conn = makeConn(test_util::findFreeTcpPort());
 
     auto acceptCount = std::make_shared<std::atomic<int>>(0);
 
@@ -521,7 +523,7 @@ TEST_F(test_AsyncTcp, listener_release_without_stop_closes_port)
 // interleaving shows up as a corrupted (mixed-byte) or mis-sized message.
 TEST_F(test_AsyncTcp, concurrent_sends_do_not_interleave_frames)
 {
-    const auto conn = makeConn(31017);
+    const auto conn = makeConn(test_util::findFreeTcpPort());
     const int threadCount = 8;
     const int perThread = 10;
     const int messageCount = threadCount * perThread;

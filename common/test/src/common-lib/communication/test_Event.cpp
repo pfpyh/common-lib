@@ -28,8 +28,16 @@ SOFTWARE.
 #include "common/asio/AsyncTcp.hpp"
 #include "common/communication/Event.hpp"
 
+#include "test_Port.hpp"
+
 namespace common::communication::test
 {
+// COMMO-70: positive waits return as soon as the condition is met, so a generous
+// deadline costs nothing on success and only absorbs slow CI hosts. The 1s deadline
+// made async_event flaky (run 51514239451). Negative waits (topic_isolation) keep
+// their short window on purpose: they assert that nothing arrives.
+constexpr auto kWaitTimeout = std::chrono::seconds(10);
+
 struct DataType
 {
     int32_t _1 = 0;
@@ -54,23 +62,10 @@ public:
 
     void SetUp() override
     {
-        static const std::unordered_map<std::string_view, uint16_t> portMap = {
-            {"async_event", 38001},
-            {"topic_isolation", 38002},
-            {"multiple_subscribers_same_topic", 38003},
-            {"multiple_publishes", 38004},
-            {"publish_before_connect", 38005},
-            {"double_regist", 38006},
-            {"double_subscribe", 38007},
-            {"unsubscribe", 38008},
-            {"broker_destroy_without_stop_refuses_new_connections", 38009},
-        };
-
         conn._protocol = Protocol::TCP;
         conn._address = "127.0.0.1";
-        auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
-        auto it = portMap.find(info->name());
-        conn._port = (it != portMap.end()) ? it->second : 38000;
+        // COMMO-70/71: dynamic port instead of fixed 38000~38009 (avoids collisions between test processes).
+        conn._port = test_util::findFreeTcpPort();
 
         asio::IOContext::get_instance()->run();
         broker = std::make_unique<asio::AsyncEventBroker>();
@@ -104,7 +99,7 @@ TEST_F(test_Event, async_event)
         [&provider]() { provider->publish(DataType()); });
 
     // then
-    const auto success = future.wait_for(std::chrono::seconds(1));
+    const auto success = future.wait_for(kWaitTimeout);
     ASSERT_TRUE(success == std::future_status::ready);
 }
 
@@ -129,7 +124,7 @@ TEST_F(test_Event, topic_isolation)
             provider->publish(DataType());
             ready->set_value();
         });
-    ready->get_future().wait_for(std::chrono::seconds(1));
+    ready->get_future().wait_for(kWaitTimeout);
 
     // then
     const auto status = future.wait_for(std::chrono::milliseconds(200));
@@ -163,8 +158,8 @@ TEST_F(test_Event, multiple_subscribers_same_topic)
     consumer2->subscribe([promise2](const DataType&) { promise2->set_value(); }, onSubscribed);
 
     // then
-    ASSERT_EQ(future1.wait_for(std::chrono::seconds(1)), std::future_status::ready);
-    ASSERT_EQ(future2.wait_for(std::chrono::seconds(1)), std::future_status::ready);
+    ASSERT_EQ(future1.wait_for(kWaitTimeout), std::future_status::ready);
+    ASSERT_EQ(future2.wait_for(kWaitTimeout), std::future_status::ready);
 }
 
 TEST_F(test_Event, multiple_publishes)
@@ -193,7 +188,7 @@ TEST_F(test_Event, multiple_publishes)
         });
 
     // then
-    ASSERT_EQ(future.wait_for(std::chrono::seconds(1)), std::future_status::ready);
+    ASSERT_EQ(future.wait_for(kWaitTimeout), std::future_status::ready);
     ASSERT_EQ(recvCount->load(), N);
 }
 
@@ -214,7 +209,7 @@ TEST_F(test_Event, publish_before_connect)
     consumer->subscribe(
         [promise](const DataType&) { promise->set_value(); }, [&provider]() { provider->publish(DataType()); });
 
-    ASSERT_EQ(future.wait_for(std::chrono::seconds(1)), std::future_status::ready);
+    ASSERT_EQ(future.wait_for(kWaitTimeout), std::future_status::ready);
 }
 
 TEST_F(test_Event, double_regist)
@@ -240,7 +235,7 @@ TEST_F(test_Event, double_regist)
         });
 
     // then
-    ASSERT_EQ(future.wait_for(std::chrono::seconds(1)), std::future_status::ready);
+    ASSERT_EQ(future.wait_for(kWaitTimeout), std::future_status::ready);
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
     ASSERT_EQ(recvCount->load(), 1);
 #endif
@@ -269,7 +264,7 @@ TEST_F(test_Event, double_subscribe)
         });
 
     // then
-    future.wait_for(std::chrono::seconds(1));
+    future.wait_for(kWaitTimeout);
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
     ASSERT_EQ(recvCount->load(), 1);
 #endif
@@ -294,7 +289,7 @@ TEST_F(test_Event, unsubscribe)
         },
         [&provider]() { provider->publish(DataType()); });
 
-    ASSERT_EQ(firstFuture.wait_for(std::chrono::seconds(1)), std::future_status::ready);
+    ASSERT_EQ(firstFuture.wait_for(kWaitTimeout), std::future_status::ready);
 
     // when
     consumer->unsubscribe();
