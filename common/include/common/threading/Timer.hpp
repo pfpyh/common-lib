@@ -45,19 +45,18 @@ namespace common::threading
  *
  * @note A derived class must implement the pure virtual functions start() and stop() to execute a task.
  */
-class COMMON_LIB_API Timer : public NonCopyable, 
-                             public UniqueFactory<Timer, std::function<void(Timer*)>>
+class COMMON_LIB_API Timer : public NonCopyable, public UniqueFactory<Timer, std::function<void(Timer*)>>
 {
     friend class UniqueFactory<Timer, std::function<void(Timer*)>>;
 
-public :
+public:
     using Function = std::function<bool()>;
     using Interval = std::chrono::microseconds;
 
-public :
+public:
     ~Timer() noexcept = default;
 
-private :
+private:
     /**
      * @brief Create a new timer with the given function and interval.
      *
@@ -66,9 +65,10 @@ private :
      *
      * @return A new timer that can execute the given function at the specified interval.
      */
-    static auto __create(Function&& func, Interval interval) noexcept -> std::unique_ptr<Timer, std::function<void(Timer*)>>;
+    static auto __create(Function&& func, Interval interval) noexcept
+        -> std::unique_ptr<Timer, std::function<void(Timer*)>>;
 
-public :
+public:
     /**
      * @brief Create a new timer that will execute the given function asynchronously at the specified interval.
      *
@@ -79,7 +79,7 @@ public :
      */
     static auto async(Function&& func, Interval interval) noexcept -> std::future<void>;
 
-public :
+public:
     /**
      * @brief Start the timer and execute the given function at the specified interval.
      *
@@ -103,6 +103,6 @@ public :
 
 namespace detail
 {
-    class TimerDetail;
+class TimerDetail;
 } // namespace detail
 } // namespace common::threading

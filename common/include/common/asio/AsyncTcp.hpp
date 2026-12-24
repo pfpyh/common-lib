@@ -49,20 +49,19 @@ namespace common::asio
  *       any thread; all socket access is serialized on an internal
  *       strand and callbacks run on IOContext worker threads.
  */
-class COMMON_LIB_API AsyncTcpSocket : public NonCopyable
-                                    , public Factory<AsyncTcpSocket>
+class COMMON_LIB_API AsyncTcpSocket : public NonCopyable, public Factory<AsyncTcpSocket>
 {
     friend class Factory<AsyncTcpSocket>;
 
-public :
+public:
     using onConnect = std::function<void()>;
     using onReceive = std::function<void(const std::vector<uint8_t>&)>;
-    using onSend    = std::function<void(size_t bytes)>;
-    using onError   = std::function<void(const ErrorCode::type& ec)>;
+    using onSend = std::function<void(size_t bytes)>;
+    using onError = std::function<void(const ErrorCode::type& ec)>;
 
     virtual ~AsyncTcpSocket() = default;
 
-public :
+public:
     /**
      * @brief Initiates an asynchronous connection to the server.
      * @param onConnectHandler Callback invoked on successful connection.
@@ -117,11 +116,10 @@ public :
      * frame at a time, so frames never interleave; the write keeps the
      * socket alive until it completes.
      */
-    virtual auto send(const std::vector<uint8_t>& data, 
-                      onSend onSendHandler = nullptr, 
-                      onError onErrorHandler = nullptr) -> void = 0;
+    virtual auto send(
+        const std::vector<uint8_t>& data, onSend onSendHandler = nullptr, onError onErrorHandler = nullptr) -> void = 0;
 
-private :
+private:
     static auto __create(const communication::Connection& conn) noexcept -> std::shared_ptr<AsyncTcpSocket>;
 };
 
@@ -138,12 +136,11 @@ private :
  *       serialized against the accept loop on an internal strand.
  *       listen() binds synchronously and must not race stop().
  */
-class COMMON_LIB_API AsyncTcpListener : public NonCopyable
-                                      , public Factory<AsyncTcpListener>
+class COMMON_LIB_API AsyncTcpListener : public NonCopyable, public Factory<AsyncTcpListener>
 {
     friend class Factory<AsyncTcpListener>;
 
-public :
+public:
     using onAccept = std::function<void(std::shared_ptr<AsyncTcpSocket>)>;
 
     virtual ~AsyncTcpListener() = default;
@@ -173,7 +170,7 @@ public :
      */
     virtual auto stop() noexcept -> void = 0;
 
-private :
+private:
     static auto __create(const communication::Connection& conn) noexcept -> std::shared_ptr<AsyncTcpListener>;
 };
 } // namespace common::asio

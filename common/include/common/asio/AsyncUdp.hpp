@@ -55,19 +55,18 @@ namespace common::asio
  *       the peer may send, the excess bytes are silently discarded by
  *       the OS and the received data will be truncated.
  */
-class COMMON_LIB_API AsyncUdpSocket : public NonCopyable
-                                    , public Factory<AsyncUdpSocket>
+class COMMON_LIB_API AsyncUdpSocket : public NonCopyable, public Factory<AsyncUdpSocket>
 {
     friend class Factory<AsyncUdpSocket>;
 
-public :
+public:
     using onReceive = std::function<void(const std::vector<uint8_t>&, ::asio::ip::udp::endpoint)>;
-    using onSend    = std::function<void(size_t bytes)>;
-    using onError   = std::function<void(const ::asio::error_code& ec)>;
+    using onSend = std::function<void(size_t bytes)>;
+    using onError = std::function<void(const ::asio::error_code& ec)>;
 
     virtual ~AsyncUdpSocket() = default;
 
-public :
+public:
     /**
      * @brief Opens and binds the socket to the port specified at construction.
      *
@@ -128,12 +127,10 @@ public :
      *       Attempting to send larger data will fail with an error.
      * @note open() must be called before send().
      */
-    virtual auto send(const communication::Connection& dest,
-                      const std::vector<uint8_t>& data,
-                      onSend onSendHandler = nullptr,
-                      onError onErrorHandler = nullptr) noexcept -> void = 0;
+    virtual auto send(const communication::Connection& dest, const std::vector<uint8_t>& data,
+        onSend onSendHandler = nullptr, onError onErrorHandler = nullptr) noexcept -> void = 0;
 
-private :
+private:
     /**
      * @brief Factory entry point.
      * @param conn            Local bind address and port.
@@ -142,7 +139,7 @@ private :
      *                        Set to the largest expected datagram size to
      *                        avoid silent truncation of oversized packets.
      */
-    static auto __create(const communication::Connection& conn,
-                         size_t datagramMaxSize = 65507) noexcept -> std::shared_ptr<AsyncUdpSocket>;
+    static auto __create(const communication::Connection& conn, size_t datagramMaxSize = 65507) noexcept
+        -> std::shared_ptr<AsyncUdpSocket>;
 };
 } // namespace common::asio

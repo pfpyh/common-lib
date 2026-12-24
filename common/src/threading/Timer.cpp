@@ -39,10 +39,9 @@ namespace common::threading
 {
 namespace detail
 {
-class TimerDetail final : public Timer
-                        , public std::enable_shared_from_this<TimerDetail>
+class TimerDetail final : public Timer, public std::enable_shared_from_this<TimerDetail>
 {
-private :
+private:
     Function _func;
     const Interval _interval;
     const bool _async;
@@ -52,13 +51,11 @@ private :
     std::condition_variable _cv;
     std::mutex _lock;
 
-public :
-    TimerDetail(Function&& func,
-                Interval interval,
-                bool async = false) noexcept;
+public:
+    TimerDetail(Function&& func, Interval interval, bool async = false) noexcept;
     ~TimerDetail() noexcept;
 
-public :
+public:
     auto start() -> std::future<void> override;
     auto stop() noexcept -> void override;
     auto status() noexcept -> bool override;
@@ -67,15 +64,17 @@ public :
 
 class TimerManager : public Singleton<TimerManager>
 {
-private :
+private:
     std::shared_mutex _lock;
     std::vector<std::shared_ptr<TimerDetail>> _timers;
     std::atomic<bool> _shutingdown{false};
 
-public :
+public:
     auto regist(std::shared_ptr<TimerDetail> timer) -> void
     {
-        if(_shutingdown.load()) { return; }
+        if(_shutingdown.load()) {
+            return;
+        }
 
         std::lock_guard<std::shared_mutex> scopedLock(_lock);
         _timers.push_back(timer);
@@ -83,12 +82,13 @@ public :
 
     auto unregist(std::shared_ptr<TimerDetail> timer) -> void
     {
-        if (!_lock.try_lock()) { return; }
+        if(!_lock.try_lock()) {
+            return;
+        }
         std::lock_guard<std::shared_mutex> scopedLock(_lock, std::adopt_lock);
         _timers.erase(std::remove_if(_timers.begin(), _timers.end(),
-                                     [&](const std::shared_ptr<TimerDetail>& t) {
-                                        return t == timer || !t->status();
-        }), _timers.end());
+                          [&](const std::shared_ptr<TimerDetail>& t) { return t == timer || !t->status(); }),
+            _timers.end());
     }
 
     auto force_stop_all() -> void
@@ -96,8 +96,7 @@ public :
         _shutingdown.store(true);
 
         std::lock_guard<std::shared_mutex> scopedLock(_lock);
-        for(auto timer : _timers)
-        {
+        for(auto timer : _timers) {
             timer->stop();
             timer->wait_until_stop();
         }
@@ -106,83 +105,83 @@ public :
     }
 };
 
-TimerDetail::TimerDetail(Function&& func,
-                         Interval interval,
-                         bool async /* = false */) noexcept
-                         : _func(func), _interval(interval), _async(async) {}
+TimerDetail::TimerDetail(Function&& func, Interval interval, bool async /* = false */) noexcept
+        : _func(func), _interval(interval), _async(async)
+{}
 
 TimerDetail::~TimerDetail() noexcept
 {
     stop();
     wait_until_stop();
-    if(_thread && !_async) { _thread->join(); };
+    if(_thread && !_async) {
+        _thread->join();
+    };
 }
 
 auto TimerDetail::start() -> std::future<void>
 {
-    if(_running.load()) throw AlreadyRunningException(); 
+    if(_running.load())
+        throw AlreadyRunningException();
     _running.store(true);
 
     std::shared_ptr<std::promise<void>> timerPromise = std::make_shared<std::promise<void>>();
     std::future<void> timerFuture = timerPromise->get_future();
 
     _thread = Thread::create();
-    _future = _thread->start([this, timerPromise](){
+    _future = _thread->start([this, timerPromise]() {
         {
             std::unique_lock<std::mutex> lock(_lock);
-            _cv.wait_for(lock, _interval, [this]() {
-                return !_running.load();
-            });
+            _cv.wait_for(lock, _interval, [this]() { return !_running.load(); });
         }
 
-        while(_running.load())
-        {
-            if(false == _func()) { break; }
+        while(_running.load()) {
+            if(false == _func()) {
+                break;
+            }
 
             std::unique_lock<std::mutex> lock(_lock);
-            _cv.wait_for(lock, _interval, [this]() {
-                return !_running.load();
-            });
+            _cv.wait_for(lock, _interval, [this]() { return !_running.load(); });
         }
         timerPromise->set_value();
         detail::TimerManager::get_instance()->unregist(shared_from_this());
     });
-    if(_async) { _thread->detach(); }
+    if(_async) {
+        _thread->detach();
+    }
     return timerFuture;
 }
 
 auto TimerDetail::stop() noexcept -> void
-{ 
+{
     _running.store(false);
     _cv.notify_all();
 }
 
 auto TimerDetail::status() noexcept -> bool
-{ 
-    return _running.load(); 
+{
+    return _running.load();
 }
 
 auto TimerDetail::wait_until_stop() -> void
-{ 
-    if(_future.valid()) { _future.wait(); }
+{
+    if(_future.valid()) {
+        _future.wait();
+    }
 }
 } // namespace detail
 
 auto Timer::__create(Function&& func, Interval interval) noexcept -> std::unique_ptr<Timer, std::function<void(Timer*)>>
 {
-    auto sharedTimer = std::make_shared<detail::TimerDetail>(std::forward<Function>(func), 
-                                                             interval);
+    auto sharedTimer = std::make_shared<detail::TimerDetail>(std::forward<Function>(func), interval);
     detail::TimerManager::get_instance()->regist(sharedTimer);
-    return std::unique_ptr<Timer, std::function<void(Timer*)>>(sharedTimer.get(), [sharedTimer](Timer*) mutable {
-        sharedTimer.reset();
-    });
+    return std::unique_ptr<Timer, std::function<void(Timer*)>>(
+        sharedTimer.get(), [sharedTimer](Timer*) mutable { sharedTimer.reset(); });
 }
 
 auto Timer::async(Function&& func, Interval interval) noexcept -> std::future<void>
 {
-    auto sharedTimer = std::shared_ptr<detail::TimerDetail>(new detail::TimerDetail(std::forward<Function>(func), 
-                                                                                    interval,
-                                                                                    true));
+    auto sharedTimer =
+        std::shared_ptr<detail::TimerDetail>(new detail::TimerDetail(std::forward<Function>(func), interval, true));
     detail::TimerManager::get_instance()->regist(sharedTimer);
     return sharedTimer->start();
 }

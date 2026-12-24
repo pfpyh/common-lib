@@ -36,10 +36,10 @@ TEST(test_Runnable, run)
     // given
     class TestRunnable : public Runnable
     {
-    public :
+    public:
         bool value = false;
 
-    private :
+    private:
         auto __work() -> void override
         {
             value = true;
@@ -67,10 +67,10 @@ TEST(test_Runnable, already_running)
     // given
     class TestRunnable : public Runnable
     {
-    public :
+    public:
         bool value = false;
 
-    private :
+    private:
         auto __work() -> void override
         {
             value = true;
@@ -83,13 +83,11 @@ TEST(test_Runnable, already_running)
     // when
     auto runnable = TestRunnable();
     auto future = runnable.run();
-    try 
-    { 
-        runnable.run(); 
+    try {
+        runnable.run();
     }
-    catch(const AlreadyRunningException& e) 
-    { 
-        exceptionRised = true; 
+    catch(const AlreadyRunningException& e) {
+        exceptionRised = true;
     }
     runnable.stop();
     future.wait();
@@ -103,10 +101,10 @@ TEST(test_ActiveRunnable, run_with_data_type_and_return_type)
     // given
     class TestRunnable : public ActiveRunnable<int32_t, int32_t>
     {
-    public :
+    public:
         int32_t _last = -1;
 
-    private :
+    private:
         auto __work(int32_t&& data) -> int32_t override
         {
             _last = data;
@@ -123,9 +121,8 @@ TEST(test_ActiveRunnable, run_with_data_type_and_return_type)
     auto runnable = TestRunnable();
     auto future = runnable.run();
     const auto running = runnable.status();
-    for(auto i : dataList) 
-    { 
-        auto notify_future = runnable.notify(i); 
+    for(auto i : dataList) {
+        auto notify_future = runnable.notify(i);
         recvList.push_back(notify_future.get());
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -137,7 +134,9 @@ TEST(test_ActiveRunnable, run_with_data_type_and_return_type)
     ASSERT_EQ(runnable._last, 5);
     ASSERT_TRUE(running);
     ASSERT_FALSE(stopped);
-    for(size_t i = 0; i < dataList.size(); ++i) { ASSERT_EQ(dataList[i], recvList[i]); }
+    for(size_t i = 0; i < dataList.size(); ++i) {
+        ASSERT_EQ(dataList[i], recvList[i]);
+    }
 }
 
 TEST(test_ActiveRunnable, run_with_data_type)
@@ -145,11 +144,14 @@ TEST(test_ActiveRunnable, run_with_data_type)
     // given
     class TestRunnable : public ActiveRunnable<int32_t, void>
     {
-    public :
+    public:
         uint8_t _last = 0;
 
-    private :
-        auto __work(int32_t&& data) -> void override { _last = data; }
+    private:
+        auto __work(int32_t&& data) -> void override
+        {
+            _last = data;
+        }
     };
 
     const std::vector<int32_t> dataList = {0, 1, 2, 3, 4, 5};
@@ -158,8 +160,7 @@ TEST(test_ActiveRunnable, run_with_data_type)
     auto runnable = TestRunnable();
     auto future = runnable.run();
     const auto running = runnable.status();
-    for(auto i : dataList)
-    {
+    for(auto i : dataList) {
         auto notify_future = runnable.notify(i);
         notify_future.wait();
     }
@@ -179,11 +180,14 @@ TEST(test_ActiveRunnable, run_with_return_type)
     // given
     class TestRunnable : public ActiveRunnable<void, int32_t>
     {
-    public :
+    public:
         uint8_t _count = 0;
 
-    private :
-        auto __work() -> int32_t override { return _count++; }
+    private:
+        auto __work() -> int32_t override
+        {
+            return _count++;
+        }
     };
 
     constexpr size_t iteration = 5;
@@ -195,8 +199,7 @@ TEST(test_ActiveRunnable, run_with_return_type)
     auto runnable = TestRunnable();
     auto future = runnable.run();
     const auto running = runnable.status();
-    for(size_t i = 0; i < iteration; ++i)
-    {
+    for(size_t i = 0; i < iteration; ++i) {
         auto notify_future = runnable.notify();
         recvList.push_back(notify_future.get());
     }
@@ -209,7 +212,9 @@ TEST(test_ActiveRunnable, run_with_return_type)
     ASSERT_EQ(runnable._count, iteration);
     ASSERT_TRUE(running);
     ASSERT_FALSE(stopped);
-    for(size_t i = 0; i < iteration; ++i) { ASSERT_EQ(i, recvList[i]); }
+    for(size_t i = 0; i < iteration; ++i) {
+        ASSERT_EQ(i, recvList[i]);
+    }
 }
 
 TEST(test_ActiveRunnable, run_with_void)
@@ -217,11 +222,14 @@ TEST(test_ActiveRunnable, run_with_void)
     // given
     class TestRunnable : public ActiveRunnable<void, void>
     {
-    public :
+    public:
         uint8_t _count = 0;
 
-    private :
-        auto __work() -> void override { ++_count; }
+    private:
+        auto __work() -> void override
+        {
+            ++_count;
+        }
     };
 
     constexpr size_t iteration = 5;
@@ -230,8 +238,7 @@ TEST(test_ActiveRunnable, run_with_void)
     auto runnable = TestRunnable();
     auto future = runnable.run();
     const auto running = runnable.status();
-    for(size_t i = 0; i < iteration; ++i)
-    {
+    for(size_t i = 0; i < iteration; ++i) {
         auto notify_future = runnable.notify();
         notify_future.wait();
     }
@@ -251,10 +258,10 @@ TEST(test_ActiveRunnable, run_dataType)
     // given
     class TestRunnable : public ActiveRunnable<std::tuple<uint8_t, int8_t>, void>
     {
-    public :
+    public:
         std::tuple<uint8_t, int8_t> _last;
 
-    private :
+    private:
         auto __work(std::tuple<uint8_t, int8_t>&& data) -> void override
         {
             _last = std::move(data);
@@ -262,18 +269,13 @@ TEST(test_ActiveRunnable, run_dataType)
     };
 
     auto runnable = TestRunnable();
-    std::vector<std::tuple<uint8_t, int8_t>> dataList = {
-        {0, 0},
-        {1, -1},
-        {2, -2},
-        {3, -3},
-        {4, -4},
-        {5, -5}
-    };
+    std::vector<std::tuple<uint8_t, int8_t>> dataList = {{0, 0}, {1, -1}, {2, -2}, {3, -3}, {4, -4}, {5, -5}};
 
     // when
     auto future = runnable.run();
-    for(auto i : dataList) { runnable.notify(i); }
+    for(auto i : dataList) {
+        runnable.notify(i);
+    }
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
     runnable.stop();
     future.wait();
@@ -288,10 +290,10 @@ TEST(test_ActiveRunnable, already_running)
     // given
     class TestRunnable : public ActiveRunnable<int32_t, void>
     {
-    public :
+    public:
         int32_t _last = -1;
 
-    private :
+    private:
         auto __work(int32_t&& data) -> void override
         {
             _last = data;
@@ -304,15 +306,15 @@ TEST(test_ActiveRunnable, already_running)
 
     // when
     auto future = runnable.run();
-    try 
-    { 
-        runnable.run(); 
+    try {
+        runnable.run();
     }
-    catch(const AlreadyRunningException& e) 
-    {
+    catch(const AlreadyRunningException& e) {
         exceptionRised = true;
     }
-    for(auto i : dataList) { runnable.notify(i); }
+    for(auto i : dataList) {
+        runnable.notify(i);
+    }
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
     runnable.stop();
     future.wait();
@@ -330,7 +332,7 @@ TEST(test_Runnable, set_name_priority_concurrent_with_run)
 {
     class TestRunnable : public Runnable
     {
-    private :
+    private:
         auto __work() -> void override
         {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -340,12 +342,11 @@ TEST(test_Runnable, set_name_priority_concurrent_with_run)
     TestRunnable runnable;
     std::atomic<bool> go{false};
     std::vector<std::thread> callers;
-    for(int i = 0; i < 4; ++i)
-    {
-        callers.emplace_back([&runnable, &go, i](){
-            while(!go.load()) std::this_thread::yield();
-            for(int n = 0; n < 200; ++n)
-            {
+    for(int i = 0; i < 4; ++i) {
+        callers.emplace_back([&runnable, &go, i]() {
+            while(!go.load())
+                std::this_thread::yield();
+            for(int n = 0; n < 200; ++n) {
                 runnable.set_name("race_" + std::to_string(i));
 #if defined(WIN32)
                 runnable.set_priority(Thread::Policies::DEFAULT);
@@ -358,7 +359,8 @@ TEST(test_Runnable, set_name_priority_concurrent_with_run)
     }
     go.store(true);
     auto future = runnable.run();
-    for(auto& caller : callers) caller.join();
+    for(auto& caller : callers)
+        caller.join();
 
     runnable.set_name("race_final");
     EXPECT_EQ(runnable.get_name(), "race_final");
@@ -370,19 +372,18 @@ TEST(test_ActiveRunnable, set_name_priority_concurrent_with_run)
 {
     class TestRunnable : public ActiveRunnable<void, void>
     {
-    private :
+    private:
         auto __work() -> void override {}
     };
 
     TestRunnable runnable;
     std::atomic<bool> go{false};
     std::vector<std::thread> callers;
-    for(int i = 0; i < 4; ++i)
-    {
-        callers.emplace_back([&runnable, &go, i](){
-            while(!go.load()) std::this_thread::yield();
-            for(int n = 0; n < 200; ++n)
-            {
+    for(int i = 0; i < 4; ++i) {
+        callers.emplace_back([&runnable, &go, i]() {
+            while(!go.load())
+                std::this_thread::yield();
+            for(int n = 0; n < 200; ++n) {
                 runnable.set_name("race_" + std::to_string(i));
 #if defined(WIN32)
                 runnable.set_priority(Thread::Policies::DEFAULT);
@@ -395,7 +396,8 @@ TEST(test_ActiveRunnable, set_name_priority_concurrent_with_run)
     }
     go.store(true);
     auto future = runnable.run();
-    for(auto& caller : callers) caller.join();
+    for(auto& caller : callers)
+        caller.join();
 
     runnable.set_name("race_final");
     EXPECT_EQ(runnable.get_name(), "race_final");

@@ -36,10 +36,14 @@ SOFTWARE.
 #define VA_ARGS(...) , ##__VA_ARGS__
 #define __FILENAME__ (strrchr(__FILE__, '/') ? strrchr(__FILE__, '/') + 1 : __FILE__)
 
-#define _INFO_(format, ...) ::common::__logger.info(format + std::string(" (%s:%d)"), ##__VA_ARGS__, __FILENAME__, __LINE__);
-#define _DEBUG_(format, ...) ::common::__logger.debug(format + std::string(" (%s:%d)"), ##__VA_ARGS__, __FILENAME__, __LINE__);
-#define _WARN_(format, ...) ::common::__logger.warn(format + std::string(" (%s:%d)"), ##__VA_ARGS__, __FILENAME__, __LINE__);
-#define _ERROR_(format, ...) ::common::__logger.error(format + std::string(" (%s:%d)"), ##__VA_ARGS__, __FILENAME__, __LINE__);
+#define _INFO_(format, ...) \
+    ::common::__logger.info(format + std::string(" (%s:%d)"), ##__VA_ARGS__, __FILENAME__, __LINE__);
+#define _DEBUG_(format, ...) \
+    ::common::__logger.debug(format + std::string(" (%s:%d)"), ##__VA_ARGS__, __FILENAME__, __LINE__);
+#define _WARN_(format, ...) \
+    ::common::__logger.warn(format + std::string(" (%s:%d)"), ##__VA_ARGS__, __FILENAME__, __LINE__);
+#define _ERROR_(format, ...) \
+    ::common::__logger.error(format + std::string(" (%s:%d)"), ##__VA_ARGS__, __FILENAME__, __LINE__);
 
 #define LogInfo ::common::LogStream(::common::LogStream::LogLevel::Info, __FILENAME__, __LINE__)
 #define LogDebug ::common::LogStream(::common::LogStream::LogLevel::Debug, __FILENAME__, __LINE__)
@@ -50,42 +54,42 @@ namespace common
 {
 class COMMON_LIB_API Logger
 {
-private :
-    template <typename ... Args>
-    auto string_format(const std::string& format, Args ... args) -> std::string
+private:
+    template <typename... Args>
+    auto string_format(const std::string& format, Args... args) -> std::string
     {
-        const int32_t size = std::snprintf(nullptr, 0, format.c_str(), args ...) + 1;\
-        std::unique_ptr<char[]> buf( new char[ size ] );
-        std::snprintf( buf.get(), size, format.c_str(), args ... );\
-        return std::string( buf.get(), buf.get() + size - 1 );
+        const int32_t size = std::snprintf(nullptr, 0, format.c_str(), args...) + 1;
+        std::unique_ptr<char[]> buf(new char[size]);
+        std::snprintf(buf.get(), size, format.c_str(), args...);
+        return std::string(buf.get(), buf.get() + size - 1);
     }
 
-public :
-    template <typename ... Args>
-    auto info(const std::string& format, Args ... args) -> void
+public:
+    template <typename... Args>
+    auto info(const std::string& format, Args... args) -> void
     {
-        info(string_format(format, args ...));
+        info(string_format(format, args...));
     }
     auto info(const std::string& format) -> void;
 
-    template <typename ... Args>
-    auto debug(const std::string& format, Args ... args) -> void
+    template <typename... Args>
+    auto debug(const std::string& format, Args... args) -> void
     {
-        debug(string_format(format, args ...));
+        debug(string_format(format, args...));
     }
     auto debug(const std::string& format) -> void;
 
-    template <typename ... Args>
-    auto warn(const std::string& format, Args ... args) -> void
+    template <typename... Args>
+    auto warn(const std::string& format, Args... args) -> void
     {
-        warn(string_format(format, args ...));
+        warn(string_format(format, args...));
     }
     auto warn(const std::string& format) -> void;
 
-    template <typename ... Args>
-    auto error(const std::string& format, Args ... args) -> void
+    template <typename... Args>
+    auto error(const std::string& format, Args... args) -> void
     {
-        error(string_format(format, args ...));
+        error(string_format(format, args...));
     }
     auto error(const std::string& format) -> void;
 };
@@ -95,7 +99,7 @@ public :
 
 class COMMON_LIB_API LogStream
 {
-public :
+public:
     struct LogLevel
     {
         enum type : uint8_t
@@ -107,22 +111,22 @@ public :
         };
     };
 
-private :
+private:
     std::ostringstream _oss;
     const LogLevel::type _level;
     const char* _fileName;
     const int32_t _fileLine;
 
-public :
+public:
     LogStream(LogLevel::type level, const char* fileName, int32_t fileLine)
-        : _level(level), _fileName(fileName), _fileLine(fileLine) {}
+            : _level(level), _fileName(fileName), _fileLine(fileLine)
+    {}
 
     ~LogStream()
     {
         _oss << "(" << _fileName << ":" << _fileLine << ")";
 
-        switch(_level)
-        {
+        switch(_level) {
             case LogLevel::Info:
                 __logger.info(_oss.str());
                 break;
@@ -138,8 +142,8 @@ public :
         }
     }
 
-public :
-    template<typename T>
+public:
+    template <typename T>
     auto operator<<(const T& value) -> LogStream&
     {
         _oss << value;

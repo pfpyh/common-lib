@@ -41,7 +41,7 @@ using onSubscribed = std::function<void()>;
  */
 class EventTransport
 {
-public :
+public:
     virtual ~EventTransport() = default;
 
     /// @brief Establishes a connection to the broker (publisher path).
@@ -58,10 +58,12 @@ public :
      * @param bytes Serialized event payload.
      * @note Default implementation logs an error and aborts in STRICT_MODE.
      */
-    virtual auto publish([[maybe_unused]] const Bytes& bytes) -> void 
+    virtual auto publish([[maybe_unused]] const Bytes& bytes) -> void
     {
         LogError << "Default operation: publish";
-        if constexpr (STRICT_MODE_ENABLED) { std::abort(); }
+        if constexpr(STRICT_MODE_ENABLED) {
+            std::abort();
+        }
     }
 
     /**
@@ -71,10 +73,12 @@ public :
      * @note Default implementation logs an error and aborts in STRICT_MODE.
      */
     virtual auto subscribe([[maybe_unused]] onMessage onMessageHandler,
-                           [[maybe_unused]] onSubscribed onSubscribedHandler = nullptr) -> void
+        [[maybe_unused]] onSubscribed onSubscribedHandler = nullptr) -> void
     {
         LogError << "Default operation: subscribe";
-        if constexpr (STRICT_MODE_ENABLED) { std::abort(); }
+        if constexpr(STRICT_MODE_ENABLED) {
+            std::abort();
+        }
     }
 };
 } // namespace common::communication

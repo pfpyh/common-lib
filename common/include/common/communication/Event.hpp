@@ -46,21 +46,20 @@ class EventTransport;
  * @tparam DataType The event data type to publish.
  */
 template <typename DataType>
-class EventPublisher : public NonCopyable
-                     , public UniqueFactory<EventPublisher<DataType>>
+class EventPublisher : public NonCopyable, public UniqueFactory<EventPublisher<DataType>>
 {
     friend class UniqueFactory<EventPublisher<DataType>>;
 
-private :
+private:
     std::shared_ptr<EventTransport> _transport;
 
-private :
+private:
     explicit EventPublisher(std::shared_ptr<EventTransport>&& transport);
 
-public :
+public:
     ~EventPublisher();
 
-public :
+public:
     /// @brief Connects to the broker and makes the publisher ready to send.
     /// @note Aborts in STRICT_MODE if already connected.
     auto regist() -> void;
@@ -75,7 +74,7 @@ public :
      */
     auto publish(const DataType& data) -> void;
 
-private :
+private:
     static auto __create(const Connection& conn, uint16_t topic) noexcept -> std::unique_ptr<EventPublisher>;
 };
 
@@ -88,21 +87,21 @@ private :
  * @tparam DataType The event data type to receive.
  */
 template <typename DataType>
-class EventSubscriber : public NonCopyable
-                      , public UniqueFactory<EventSubscriber<DataType>>
-                      , public std::enable_shared_from_this<EventSubscriber<DataType>>
+class EventSubscriber : public NonCopyable,
+                        public UniqueFactory<EventSubscriber<DataType>>,
+                        public std::enable_shared_from_this<EventSubscriber<DataType>>
 {
     friend class UniqueFactory<EventSubscriber<DataType>>;
 
-private :
+private:
     std::function<void(const DataType&)> _handler;
     std::shared_ptr<EventTransport> _transport;
 
-public :
+public:
     explicit EventSubscriber(std::shared_ptr<EventTransport>&& transport);
     virtual ~EventSubscriber();
 
-public :
+public:
     /**
      * @brief Connects to the broker, registers on the topic, and installs event handlers.
      * @param onEventHandler Invoked on every DATA frame received for the subscribed topic.
@@ -111,12 +110,12 @@ public :
      * @note Aborts in STRICT_MODE if already connected.
      */
     auto subscribe(std::function<void(const DataType& data)> onEventHandler,
-                   std::function<void()> onSubscribedHandler = nullptr) -> void;
+        std::function<void()> onSubscribedHandler = nullptr) -> void;
 
     /// @brief Disconnects from the broker and stops receiving events.
     auto unsubscribe() -> void;
 
-private :
+private:
     static auto __create(const Connection& conn, uint16_t topic) noexcept -> std::unique_ptr<EventSubscriber>;
 };
 } // namespace common::communication

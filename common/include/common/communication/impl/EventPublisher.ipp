@@ -30,8 +30,8 @@ SOFTWARE.
 namespace common::communication
 {
 template <typename DataType>
-EventPublisher<DataType>::EventPublisher(std::shared_ptr<EventTransport>&& transport)
-    : _transport(std::move(transport)) {}
+EventPublisher<DataType>::EventPublisher(std::shared_ptr<EventTransport>&& transport) : _transport(std::move(transport))
+{}
 
 template <typename DataType>
 EventPublisher<DataType>::~EventPublisher()
@@ -42,11 +42,12 @@ EventPublisher<DataType>::~EventPublisher()
 template <typename DataType>
 auto EventPublisher<DataType>::regist() -> void
 {
-    if(_transport->connected()) 
-    { 
+    if(_transport->connected()) {
         LogDebug << "already registed";
-        if constexpr (STRICT_MODE_ENABLED) { std::abort(); }
-        return; 
+        if constexpr(STRICT_MODE_ENABLED) {
+            std::abort();
+        }
+        return;
     }
     _transport->connect();
 }
@@ -66,15 +67,14 @@ auto EventPublisher<DataType>::publish(const DataType& data) -> void
 }
 
 template <typename DataType>
-auto EventPublisher<DataType>::__create(const Connection& conn, uint16_t topic) noexcept -> std::unique_ptr<EventPublisher>
+auto EventPublisher<DataType>::__create(const Connection& conn, uint16_t topic) noexcept
+    -> std::unique_ptr<EventPublisher>
 {
-    if(conn._protocol == Protocol::TCP)
-    {
+    if(conn._protocol == Protocol::TCP) {
         auto transport = std::make_shared<asio::TcpTransport>(conn, topic);
         return std::unique_ptr<EventPublisher>(new EventPublisher(std::move(transport)));
     }
-    if(conn._protocol == Protocol::UDP)
-    {
+    if(conn._protocol == Protocol::UDP) {
         LogError << "not implemented for UDP";
         std::abort();
     }

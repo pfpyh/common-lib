@@ -41,13 +41,15 @@ TEST(test_Socket, send_recv)
     const std::string client_msg("CLIENT MSG");
     std::string client_rcv_msg;
 
-    auto server_future = threading::Thread::async([&server_msg, &server_rcv_msg](){ 
+    auto server_future = threading::Thread::async([&server_msg, &server_rcv_msg]() {
         auto server = Socket::create(SocketType::SERVER);
         server->prepare("127.0.0.1", 8080);
-        server->open();        
+        server->open();
 
         const size_t bufferSize = 11;
-        char buffer[bufferSize] = {0,};
+        char buffer[bufferSize] = {
+            0,
+        };
         auto readSize = server->read(buffer, bufferSize);
         server_rcv_msg.assign(buffer, 0, readSize);
 
@@ -56,7 +58,7 @@ TEST(test_Socket, send_recv)
 
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
-    auto client_future = threading::Thread::async([&client_msg, &client_rcv_msg](){ 
+    auto client_future = threading::Thread::async([&client_msg, &client_rcv_msg]() {
         auto client = Socket::create(SocketType::CLIENT);
         client->prepare("127.0.0.1", 8080);
         client->open();
@@ -64,15 +66,17 @@ TEST(test_Socket, send_recv)
         client->send(client_msg.c_str(), client_msg.size());
 
         const size_t bufferSize = 11;
-        char buffer[bufferSize] = {0,};
+        char buffer[bufferSize] = {
+            0,
+        };
         auto readSize = client->read(buffer, bufferSize);
         client_rcv_msg.assign(buffer, 0, readSize);
-    });    
+    });
 
     // when
     server_future.wait();
     client_future.wait();
-        
+
     // then
     EXPECT_EQ(server_rcv_msg, client_msg);
     EXPECT_EQ(client_rcv_msg, server_msg);

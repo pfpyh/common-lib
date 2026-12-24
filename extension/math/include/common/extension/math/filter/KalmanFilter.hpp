@@ -36,16 +36,13 @@ namespace common::math
 template <typename T>
 class KalmanFilter
 {
-private :
+private:
     const T _Q;
     const T _R;
     T _P;
 
-public :
-    KalmanFilter(const T& Q,
-                 const T& R,
-                 const T& P)
-        : _Q(Q), _R(R), _P(P) {};
+public:
+    KalmanFilter(const T& Q, const T& R, const T& P) : _Q(Q), _R(R), _P(P) {};
 
     auto run(const T& measurement, const T& prediction) -> T
     {
@@ -68,7 +65,7 @@ public :
 template <typename T>
 class KalmanFilter<Matrix<T>>
 {
-private :
+private:
     Matrix<T> _H;
     Matrix<T> _Q;
     Matrix<T> _R;
@@ -76,18 +73,13 @@ private :
     Matrix<T> _P;
     bool _first = true;
 
-public :
-    KalmanFilter(const Matrix<T>& H,
-                 const Matrix<T>& Q,
-                 const Matrix<T>& R,
-                 const Matrix<T>& x,
-                 const Matrix<T>& P)
-        : _H(H), _Q(Q), _R(R), _x(x), _P(P) {};
+public:
+    KalmanFilter(const Matrix<T>& H, const Matrix<T>& Q, const Matrix<T>& R, const Matrix<T>& x, const Matrix<T>& P)
+            : _H(H), _Q(Q), _R(R), _x(x), _P(P) {};
 
     auto run(const Matrix<T>& A, const Matrix<T>& z) -> decltype(_x)
     {
-        if (!_first)
-        {
+        if(!_first) {
             // predict
             auto xp = A * _x;
             auto Pp = A * _P * A.transpose() + _Q;
@@ -99,7 +91,8 @@ public :
             _x = xp + K * (z - (_H * xp));
             _P = Pp - K * _H * Pp;
         }
-        else _first = false;
+        else
+            _first = false;
         return _x;
     };
 };

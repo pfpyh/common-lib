@@ -31,11 +31,11 @@ SOFTWARE.
 
 #include <future>
 #if defined(WIN32)
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
+    #define WIN32_LEAN_AND_MEAN
+    #include <windows.h>
 #elif defined(LINUX)
-#include <sched.h>
-#include <tuple>
+    #include <sched.h>
+    #include <tuple>
 #endif
 
 namespace common::threading
@@ -48,18 +48,17 @@ namespace common::threading
  * 
  * @note Detailed implementation can be different based on sysytem.
  */
-class COMMON_LIB_API Thread : public NonCopyable
-                            , public Factory<Thread>
+class COMMON_LIB_API Thread : public NonCopyable, public Factory<Thread>
 {
     friend class Factory<Thread>;
 
-public :
+public:
 #if defined(WIN32)
     class Policies
     {
-    public :
+    public:
         enum type : int32_t
-        { 
+        {
             DEFAULT = THREAD_PRIORITY_NORMAL,
             ABOVE_NORMAL = THREAD_PRIORITY_ABOVE_NORMAL,
             BELOW_NORMAL = THREAD_PRIORITY_BELOW_NORMAL,
@@ -72,10 +71,10 @@ public :
     };
 
     using Priority = Policies::type;
-#elif defined(LINUX)    
+#elif defined(LINUX)
     class Policies
     {
-    public :
+    public:
         enum type : uint32_t
         {
             DEFAULT = SCHED_OTHER,
@@ -83,13 +82,13 @@ public :
             FIFO = SCHED_FIFO,
             RR = SCHED_RR,
             BATCH = SCHED_BATCH,
-            IDLE = SCHED_IDLE,            
+            IDLE = SCHED_IDLE,
         };
     };
 
     class Level
     {
-    public :
+    public:
         using type = uint8_t;
         static constexpr type DEFAULT = 0;
     };
@@ -97,7 +96,7 @@ public :
     using Priority = std::tuple<Policies::type, Level::type>;
 #endif
 
-private :
+private:
     /**
      * @brief Creates a new thread object.
      * 
@@ -105,7 +104,7 @@ private :
      */
     static auto __create() noexcept -> std::shared_ptr<Thread>;
 
-public :
+public:
     /**
      * @brief Destructor for the Thread class.
      * 
@@ -113,7 +112,7 @@ public :
      */
     virtual ~Thread() noexcept = default;
 
-public :
+public:
     /**
      * @brief Creates a detached thread and executes the given function asynchronously.
      * 
@@ -122,7 +121,7 @@ public :
      */
     static auto async(std::function<void()>&& func) noexcept -> std::future<void>;
 
-public :
+public:
     /**
      * @brief Starts the thread with the given function.
      * 

@@ -37,36 +37,62 @@ class SizedQueue
 {
     static_assert(_size != 0, "Size of the buffer must be greater than zero.");
 
-private :
+private:
     std::queue<_tp> _q;
 
-public :
+public:
     auto front() -> const _tp&
     {
-        if(_q.empty()) { throw OutOfRangeException("SizedQueue::front on empty queue"); }
+        if(_q.empty()) {
+            throw OutOfRangeException("SizedQueue::front on empty queue");
+        }
         return _q.front();
     }
 
     auto back() -> const _tp&
     {
-        if(_q.empty()) { throw OutOfRangeException("SizedQueue::back on empty queue"); }
+        if(_q.empty()) {
+            throw OutOfRangeException("SizedQueue::back on empty queue");
+        }
         return _q.back();
     }
 
-    auto empty() -> bool { return _q.empty(); }
-    auto size() -> size_t { return _q.size(); }
+    auto empty() -> bool
+    {
+        return _q.empty();
+    }
+    auto size() -> size_t
+    {
+        return _q.size();
+    }
 
-    auto push_back(const _tp& x) -> void { emplace_back(x); }
-    auto push_back(_tp&& x) -> void { emplace_back(std::move(x)); }
-    template <typename ...Args> auto push_back(Args&&... args) -> void { emplace_back(std::forward<Args>(args)...); }
-    template <typename ...Args> auto emplace_back(Args&&... args) -> void {
-        if(_q.size() == _size) { _q.pop(); }
+    auto push_back(const _tp& x) -> void
+    {
+        emplace_back(x);
+    }
+    auto push_back(_tp&& x) -> void
+    {
+        emplace_back(std::move(x));
+    }
+    template <typename... Args>
+    auto push_back(Args&&... args) -> void
+    {
+        emplace_back(std::forward<Args>(args)...);
+    }
+    template <typename... Args>
+    auto emplace_back(Args&&... args) -> void
+    {
+        if(_q.size() == _size) {
+            _q.pop();
+        }
         _q.emplace(std::forward<Args>(args)...);
     }
 
     auto pop_front() -> void
     {
-        if(_q.empty()) { throw OutOfRangeException("SizedQueue::pop_front on empty queue"); }
+        if(_q.empty()) {
+            throw OutOfRangeException("SizedQueue::pop_front on empty queue");
+        }
         _q.pop();
     }
 };

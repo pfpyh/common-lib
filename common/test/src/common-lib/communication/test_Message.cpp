@@ -24,9 +24,9 @@ SOFTWARE.
 
 #if defined(LINUX)
 
-#include <gtest/gtest.h>
+    #include <gtest/gtest.h>
 
-#include "common/communication/Message.hpp"
+    #include "common/communication/Message.hpp"
 
 namespace common::communication::test
 {

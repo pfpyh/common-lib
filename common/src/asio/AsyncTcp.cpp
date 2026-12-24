@@ -25,10 +25,9 @@ namespace detail
 // bind, which happen before any handler can run, and destruction, where
 // the weak_ptr captures in the pending handlers guarantee no handler is
 // touching the socket while the destructor closes it.
-class AsyncSocketImpl final : public AsyncTcpSocket
-                            , public std::enable_shared_from_this<AsyncSocketImpl>
+class AsyncSocketImpl final : public AsyncTcpSocket, public std::enable_shared_from_this<AsyncSocketImpl>
 {
-private :
+private:
     struct SendItem
     {
         std::shared_ptr<std::vector<uint8_t>> _buffer;
@@ -55,15 +54,17 @@ private :
     std::deque<SendItem> _sendQueue;
     bool _writeInProgress{false};
 
-public :
+public:
     AsyncSocketImpl(const communication::Connection& conn) noexcept
-        : _conn(conn)
-        , _strand(::asio::make_strand(IOContext::get_instance()->get_context()))
-        , _socket(IOContext::get_instance()->get_context()) {}
+            : _conn(conn), _strand(::asio::make_strand(IOContext::get_instance()->get_context())),
+              _socket(IOContext::get_instance()->get_context())
+    {}
 
     explicit AsyncSocketImpl(::asio::ip::tcp::socket socket) noexcept
-        : _strand(::asio::make_strand(IOContext::get_instance()->get_context()))
-        , _socket(std::move(socket)) { _connected.store(true); }
+            : _strand(::asio::make_strand(IOContext::get_instance()->get_context())), _socket(std::move(socket))
+    {
+        _connected.store(true);
+    }
 
     ~AsyncSocketImpl() noexcept
     {
@@ -74,11 +75,10 @@ public :
         disconnect();
     }
 
-public :
+public:
     auto connect(onConnect onConnectHandler, onError onErrorHandler /*= nullptr*/) -> void override
     {
-        if(_connected.load())
-        {
+        if(_connected.load()) {
             LogDebug << "AsyncSocket already connected";
             return;
         }
@@ -91,34 +91,30 @@ public :
         // Strong capture: a connect is a one-shot operation, so the socket
         // must stay alive until its completion handler has run even if the
         // caller releases its shared_ptr right after connect().
-        ::asio::post(_strand,
-                     [self = shared_from_this(), endpoint,
-                      onConnect = std::move(onConnectHandler),
-                      onError = std::move(onErrorHandler)]() mutable {
-            if(self->_connected.load() || self->_connecting)
-            {
+        ::asio::post(_strand, [self = shared_from_this(), endpoint, onConnect = std::move(onConnectHandler),
+                                  onError = std::move(onErrorHandler)]() mutable {
+            if(self->_connected.load() || self->_connecting) {
                 LogDebug << "AsyncSocket already connected";
                 return;
             }
             self->_connecting = true;
             self->_shutdown.store(false);
             ::asio::async_connect(self->_socket, endpoint,
-                                  ::asio::bind_executor(self->_strand,
-                                  [self, onConnect = std::move(onConnect),
-                                   onError = std::move(onError)]
-                                  (const auto& ec, [[maybe_unused]] const auto& endpoint) {
-                self->_connecting = false;
-                if(!ec)
-                {
-                    self->_connected.store(true);
-                    onConnect();
-                }
-                else
-                {
-                    LogDebug << "Connect error: " << ec.message();
-                    if(onError) { onError(ErrorCode::CONNECTION_LOST); }
-                }
-            }));
+                ::asio::bind_executor(
+                    self->_strand, [self, onConnect = std::move(onConnect), onError = std::move(onError)](
+                                       const auto& ec, [[maybe_unused]] const auto& endpoint) {
+                        self->_connecting = false;
+                        if(!ec) {
+                            self->_connected.store(true);
+                            onConnect();
+                        }
+                        else {
+                            LogDebug << "Connect error: " << ec.message();
+                            if(onError) {
+                                onError(ErrorCode::CONNECTION_LOST);
+                            }
+                        }
+                    }));
         });
     }
 
@@ -131,23 +127,28 @@ public :
         // first, its destructor closes the descriptor instead.
         ::asio::post(_strand, [weakSelf = weak_from_this()]() {
             auto self = weakSelf.lock();
-            if(!self) { return; }
+            if(!self) {
+                return;
+            }
 
-            if(self->_socket.is_open()) { self->_socket.close(); }
+            if(self->_socket.is_open()) {
+                self->_socket.close();
+            }
             self->_connected.store(false);
 
             // Sends that never started fail here; the in-flight write
             // (if any) completes with an error from the close above.
             auto queued = std::move(self->_sendQueue);
             self->_sendQueue.clear();
-            for(auto& item : queued)
-            {
-                if(item._onError) { item._onError(ErrorCode::SEND_FAILURE); }
+            for(auto& item : queued) {
+                if(item._onError) {
+                    item._onError(ErrorCode::SEND_FAILURE);
+                }
             }
         });
     }
 
-private :
+private:
     // Exact-read built from single async_read_some steps instead of the
     // composed asio::async_read: a composed operation would start the next
     // partial read through its reference to _socket without running our
@@ -157,35 +158,44 @@ private :
     template <typename Buffer, typename Handler>
     auto readExactly(std::shared_ptr<Buffer> buffer, std::size_t offset, Handler&& handler) -> void
     {
-        _socket.async_read_some(
-            ::asio::buffer(buffer->data() + offset, buffer->size() - offset),
-            ::asio::bind_executor(_strand,
-            [weakSelf = weak_from_this(), buffer, offset,
-             handler = std::forward<Handler>(handler)]
-            (const auto& ec, std::size_t bytes) mutable {
-                auto self = weakSelf.lock();
-                if(!self || self->_shutdown.load() || !self->_socket.is_open()) { return; }
+        _socket.async_read_some(::asio::buffer(buffer->data() + offset, buffer->size() - offset),
+            ::asio::bind_executor(
+                _strand, [weakSelf = weak_from_this(), buffer, offset, handler = std::forward<Handler>(handler)](
+                             const auto& ec, std::size_t bytes) mutable {
+                    auto self = weakSelf.lock();
+                    if(!self || self->_shutdown.load() || !self->_socket.is_open()) {
+                        return;
+                    }
 
-                if(ec) { handler(ec); return; }
+                    if(ec) {
+                        handler(ec);
+                        return;
+                    }
 
-                offset += bytes;
-                if(offset >= buffer->size()) { handler(ec); }
-                else { self->readExactly(buffer, offset, std::move(handler)); }
-            }));
+                    offset += bytes;
+                    if(offset >= buffer->size()) {
+                        handler(ec);
+                    }
+                    else {
+                        self->readExactly(buffer, offset, std::move(handler));
+                    }
+                }));
     }
 
     // Starts the next queued write. Must be called on the strand.
     auto startWrite() -> void
     {
-        if(_writeInProgress || _sendQueue.empty()) { return; }
+        if(_writeInProgress || _sendQueue.empty()) {
+            return;
+        }
 
-        if(_shutdown.load() || !_socket.is_open())
-        {
+        if(_shutdown.load() || !_socket.is_open()) {
             auto queued = std::move(_sendQueue);
             _sendQueue.clear();
-            for(auto& item : queued)
-            {
-                if(item._onError) { item._onError(ErrorCode::SEND_FAILURE); }
+            for(auto& item : queued) {
+                if(item._onError) {
+                    item._onError(ErrorCode::SEND_FAILURE);
+                }
             }
             return;
         }
@@ -198,26 +208,26 @@ private :
         // completes, so releasing the shared_ptr right after send()
         // cannot destroy the socket under the pending async_write.
         ::asio::async_write(_socket, ::asio::buffer(*item._buffer),
-                            ::asio::bind_executor(_strand,
-                            [self = shared_from_this(), buffer = item._buffer,
-                             onSend = std::move(item._onSend),
-                             onError = std::move(item._onError)]
-                            (const auto& ec, std::size_t bytes) {
-            self->_writeInProgress = false;
-            if(!ec)
-            {
-                if(onSend) { onSend(bytes); }
-            }
-            else
-            {
-                LogDebug << "Send error: " << ec.message();
-                if(onError) { onError(ErrorCode::SEND_FAILURE); }
-            }
-            self->startWrite();
-        }));
+            ::asio::bind_executor(
+                _strand, [self = shared_from_this(), buffer = item._buffer, onSend = std::move(item._onSend),
+                             onError = std::move(item._onError)](const auto& ec, std::size_t bytes) {
+                    self->_writeInProgress = false;
+                    if(!ec) {
+                        if(onSend) {
+                            onSend(bytes);
+                        }
+                    }
+                    else {
+                        LogDebug << "Send error: " << ec.message();
+                        if(onError) {
+                            onError(ErrorCode::SEND_FAILURE);
+                        }
+                    }
+                    self->startWrite();
+                }));
     }
 
-public :
+public:
     auto receive(onReceive onReceiveHandler, onError onErrorHandler /*= nullptr*/) -> void override
     {
         // Weak capture: the receive loop must not keep the socket alive.
@@ -226,48 +236,46 @@ public :
         // then finds the weak_ptr expired and returns without invoking
         // either callback. The header/payload buffers are shared_ptr-owned
         // by the handlers, so they outlive the socket object itself.
-        ::asio::post(_strand,
-                     [weakSelf = weak_from_this(),
-                      onReceive = std::move(onReceiveHandler),
-                      onError = std::move(onErrorHandler)]() mutable {
+        ::asio::post(_strand, [weakSelf = weak_from_this(), onReceive = std::move(onReceiveHandler),
+                                  onError = std::move(onErrorHandler)]() mutable {
             auto self = weakSelf.lock();
-            if(!self || self->_shutdown.load() || !self->_socket.is_open()) { return; }
+            if(!self || self->_shutdown.load() || !self->_socket.is_open()) {
+                return;
+            }
             self->receiveOnStrand(std::move(onReceive), std::move(onError));
         });
     }
 
-private :
+private:
     // Must be called on the strand.
     auto receiveOnStrand(onReceive onReceiveHandler, onError onErrorHandler) -> void
     {
         auto header = std::make_shared<std::array<uint8_t, 4>>();
         readExactly(header, 0,
-                    [weakSelf = weak_from_this(),
-                     header,
-                     onReceive = std::move(onReceiveHandler),
-                     onError = std::move(onErrorHandler)] (const auto& ec) mutable
-            {
+            [weakSelf = weak_from_this(), header, onReceive = std::move(onReceiveHandler),
+                onError = std::move(onErrorHandler)](const auto& ec) mutable {
                 auto self = weakSelf.lock();
-                if(!self || self->_shutdown.load() || !self->_socket.is_open()) { return; }
+                if(!self || self->_shutdown.load() || !self->_socket.is_open()) {
+                    return;
+                }
 
-                if(ec)
-                {
+                if(ec) {
                     // disconnect() (or io_context stop) cancelling the read
                     // is a deliberate shutdown, not a receive failure.
-                    if(ec == ::asio::error::operation_aborted)
-                    {
+                    if(ec == ::asio::error::operation_aborted) {
                         LogDebug << "Receive loop stopped";
                         return;
                     }
 
                     LogDebug << "Receive error: " << ec.message();
                     ErrorCode::type cec(ErrorCode::RECEIVE_FAILURE);
-                    if(ec == ::asio::error::eof || ec == ::asio::error::connection_reset)
-                    {
+                    if(ec == ::asio::error::eof || ec == ::asio::error::connection_reset) {
                         cec = ErrorCode::CONNECTION_LOST;
                         self->disconnect();
                     }
-                    if(onError) { onError(cec); }
+                    if(onError) {
+                        onError(cec);
+                    }
                     return;
                 }
 
@@ -275,51 +283,47 @@ private :
                 std::memcpy(&payloadSize, header->data(), sizeof(payloadSize));
 
                 auto payload = std::make_shared<std::vector<uint8_t>>(payloadSize);
-                if(payloadSize == 0)
-                {
+                if(payloadSize == 0) {
                     onReceive(*payload);
-                    if(!self->_shutdown.load() && self->_socket.is_open())
-                    {
+                    if(!self->_shutdown.load() && self->_socket.is_open()) {
                         self->receive(std::move(onReceive), std::move(onError));
                     }
                     return;
                 }
                 self->readExactly(payload, 0,
-                                  [weakSelf, payload,
-                                   onReceive = std::move(onReceive),
-                                   onError = std::move(onError)]
-                                  (const auto& ec) mutable {
-                    auto self = weakSelf.lock();
-                    if(!self || self->_shutdown.load() || !self->_socket.is_open()) { return; }
-
-                    if(!ec)
-                    {
-                        onReceive(*payload);
-                        // The callback may have disconnected (or released
-                        // the last reference, in which case this local
-                        // strong ref is the only one left and destruction
-                        // follows on return). Only re-arm on an open socket.
-                        if(!self->_shutdown.load() && self->_socket.is_open())
-                        {
-                            self->receive(std::move(onReceive), std::move(onError));
+                    [weakSelf, payload, onReceive = std::move(onReceive), onError = std::move(onError)](
+                        const auto& ec) mutable {
+                        auto self = weakSelf.lock();
+                        if(!self || self->_shutdown.load() || !self->_socket.is_open()) {
+                            return;
                         }
-                    }
-                    else if(ec == ::asio::error::operation_aborted)
-                    {
-                        LogDebug << "Receive loop stopped";
-                    }
-                    else
-                    {
-                        LogDebug << "Receive payload error: " << ec.message();
-                        if(onError) { onError(ErrorCode::RECEIVE_FAILURE); }
-                    }
-                });
-            }
-        );
+
+                        if(!ec) {
+                            onReceive(*payload);
+                            // The callback may have disconnected (or released
+                            // the last reference, in which case this local
+                            // strong ref is the only one left and destruction
+                            // follows on return). Only re-arm on an open socket.
+                            if(!self->_shutdown.load() && self->_socket.is_open()) {
+                                self->receive(std::move(onReceive), std::move(onError));
+                            }
+                        }
+                        else if(ec == ::asio::error::operation_aborted) {
+                            LogDebug << "Receive loop stopped";
+                        }
+                        else {
+                            LogDebug << "Receive payload error: " << ec.message();
+                            if(onError) {
+                                onError(ErrorCode::RECEIVE_FAILURE);
+                            }
+                        }
+                    });
+            });
     }
 
-public :
-    auto send(const std::vector<uint8_t>& data, onSend onSendHandler /*= nullptr*/, onError onErrorHandler /*= nullptr*/) -> void override
+public:
+    auto send(const std::vector<uint8_t>& data, onSend onSendHandler /*= nullptr*/,
+        onError onErrorHandler /*= nullptr*/) -> void override
     {
         auto buffer = std::make_shared<std::vector<uint8_t>>(4 + data.size());
         const uint32_t payloadSize = static_cast<uint32_t>(data.size());
@@ -327,27 +331,24 @@ public :
         std::memcpy(buffer->data() + 4, data.data(), data.size());
 
         // Strong capture until the item is queued (see startWrite()).
-        ::asio::post(_strand,
-                     [self = shared_from_this(), buffer,
-                      onSend = std::move(onSendHandler),
-                      onError = std::move(onErrorHandler)]() mutable {
-            if(self->_shutdown.load() || !self->_socket.is_open())
-            {
+        ::asio::post(_strand, [self = shared_from_this(), buffer, onSend = std::move(onSendHandler),
+                                  onError = std::move(onErrorHandler)]() mutable {
+            if(self->_shutdown.load() || !self->_socket.is_open()) {
                 LogDebug << "Send error: socket is not open";
-                if(onError) { onError(ErrorCode::SEND_FAILURE); }
+                if(onError) {
+                    onError(ErrorCode::SEND_FAILURE);
+                }
                 return;
             }
-            self->_sendQueue.push_back(
-                SendItem{buffer, std::move(onSend), std::move(onError)});
+            self->_sendQueue.push_back(SendItem{buffer, std::move(onSend), std::move(onError)});
             self->startWrite();
         });
     }
 };
 
-class AsyncListenerImpl final : public AsyncTcpListener
-                              , public std::enable_shared_from_this<AsyncListenerImpl>
+class AsyncListenerImpl final : public AsyncTcpListener, public std::enable_shared_from_this<AsyncListenerImpl>
 {
-private :
+private:
     const communication::Connection _conn;
     ::asio::strand<::asio::io_context::executor_type> _strand;
     std::unique_ptr<::asio::ip::tcp::acceptor> _acceptor;
@@ -358,13 +359,16 @@ private :
     std::atomic<bool> _stopped{false};
     std::atomic<uint64_t> _generation{0};
 
-public :
+public:
     explicit AsyncListenerImpl(const communication::Connection& conn) noexcept
-        : _conn(conn)
-        , _strand(::asio::make_strand(IOContext::get_instance()->get_context())) {}
-    ~AsyncListenerImpl() noexcept { stop(); }
+            : _conn(conn), _strand(::asio::make_strand(IOContext::get_instance()->get_context()))
+    {}
+    ~AsyncListenerImpl() noexcept
+    {
+        stop();
+    }
 
-public :
+public:
     auto listen(onAccept onAcceptHandler) noexcept -> void override
     {
         auto address = ::asio::ip::make_address(_conn._address);
@@ -376,9 +380,7 @@ public :
         // listen() must not be called concurrently with stop().
         _generation.fetch_add(1);
         _stopped.store(false);
-        _acceptor = std::make_unique<::asio::ip::tcp::acceptor>(
-            IOContext::get_instance()->get_context(),
-            endpoint);
+        _acceptor = std::make_unique<::asio::ip::tcp::acceptor>(IOContext::get_instance()->get_context(), endpoint);
         _acceptor->set_option(::asio::ip::tcp::acceptor::reuse_address(true));
         listening(std::move(onAcceptHandler));
     }
@@ -393,15 +395,16 @@ public :
         // the acceptor's destructor closes the port instead.
         ::asio::post(_strand, [weakSelf = weak_from_this(), generation]() {
             auto self = weakSelf.lock();
-            if(!self || generation != self->_generation.load()) { return; }
-            if(self->_acceptor && self->_acceptor->is_open())
-            {
+            if(!self || generation != self->_generation.load()) {
+                return;
+            }
+            if(self->_acceptor && self->_acceptor->is_open()) {
                 self->_acceptor->close();
             }
         });
     }
 
-private :
+private:
     // Initiation from listen() (caller thread, before any handler) and
     // re-arming from the accept handler (strand) are the only callers.
     auto listening(onAccept&& onAcceptHandler) noexcept -> void
@@ -411,39 +414,36 @@ private :
         // Releasing the last shared_ptr destroys the acceptor, cancelling
         // the pending accept; the handler then finds the weak_ptr expired.
         _acceptor->async_accept(::asio::bind_executor(_strand,
-                                [weakSelf = weak_from_this(),
-                                 handler = std::move(onAcceptHandler)](const auto& ec, auto endPoint) mutable {
-            auto self = weakSelf.lock();
-            if(!self) { return; }
+            [weakSelf = weak_from_this(), handler = std::move(onAcceptHandler)](const auto& ec, auto endPoint) mutable {
+                auto self = weakSelf.lock();
+                if(!self) {
+                    return;
+                }
 
-            if(!ec)
-            {
-                auto client = std::make_shared<AsyncSocketImpl>(std::move(endPoint));
-                handler(client);
-                // The callback may have called stop() or released the
-                // last reference; only re-arm while still accepting.
-                if(!self->_stopped.load() && self->_acceptor && self->_acceptor->is_open())
-                {
-                    self->listening(std::move(handler));
+                if(!ec) {
+                    auto client = std::make_shared<AsyncSocketImpl>(std::move(endPoint));
+                    handler(client);
+                    // The callback may have called stop() or released the
+                    // last reference; only re-arm while still accepting.
+                    if(!self->_stopped.load() && self->_acceptor && self->_acceptor->is_open()) {
+                        self->listening(std::move(handler));
+                    }
                 }
-            }
-            else if(ec == ::asio::error::operation_aborted)
-            {
-                if(self->_acceptor && self->_acceptor->is_open())
-                {
-                    LogDebug << "Accept loop stopped: io_context stopped";
+                else if(ec == ::asio::error::operation_aborted) {
+                    if(self->_acceptor && self->_acceptor->is_open()) {
+                        LogDebug << "Accept loop stopped: io_context stopped";
+                    }
+                    else {
+                        LogDebug << "Accept loop stopped: acceptor closed";
+                    }
                 }
-                else { LogDebug << "Accept loop stopped: acceptor closed"; }
-            }
-            else
-            {
-                LogDebug << "Accept error:" << ec.message();
-                if(!self->_stopped.load() && self->_acceptor && self->_acceptor->is_open())
-                {
-                    self->listening(std::move(handler));
+                else {
+                    LogDebug << "Accept error:" << ec.message();
+                    if(!self->_stopped.load() && self->_acceptor && self->_acceptor->is_open()) {
+                        self->listening(std::move(handler));
+                    }
                 }
-            }
-        }));
+            }));
     }
 };
 } // namespace detail
