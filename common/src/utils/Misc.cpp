@@ -22,6 +22,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 **********************************************************************/
 
+// [TEST][DO NOT REVIEW] Intentional build error for PR #29 CI test
+#error "Intentional build error for PR #29 permission/CI test"
+
 #include "common/utils/Misc.hpp"
 
 namespace common::utils
