@@ -68,7 +68,7 @@ private:
     ::asio::executor_work_guard<::asio::io_context::executor_type> _workGuard;
 
     std::shared_ptr<threading::TaskExecutor> _executor;
-    static constexpr size_t _executorCount = 4;
+    static constexpr uint32_t _executorCount = 4;
     std::atomic<bool> _running{false};
 
 public:

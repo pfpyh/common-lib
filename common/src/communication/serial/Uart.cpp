@@ -399,7 +399,7 @@ public:
 
 #if defined(WINDOWS)
         [[maybe_unused]] DWORD bytesWritten;
-        return _handler->Wrapper_WriteFile(_handle, buffer, size, &bytesWritten, NULL);
+        return _handler->Wrapper_WriteFile(_handle, buffer, static_cast<DWORD>(size), &bytesWritten, NULL);
 #elif defined(LINUX)
         return _handler->Wrapper_Write(_fd, buffer, size);
 #endif

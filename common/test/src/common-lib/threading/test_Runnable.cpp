@@ -86,7 +86,7 @@ TEST(test_Runnable, already_running)
     try {
         runnable.run();
     }
-    catch(const AlreadyRunningException& e) {
+    catch(const AlreadyRunningException&) {
         exceptionRised = true;
     }
     runnable.stop();
@@ -150,7 +150,7 @@ TEST(test_ActiveRunnable, run_with_data_type)
     private:
         auto __work(int32_t&& data) -> void override
         {
-            _last = data;
+            _last = static_cast<uint8_t>(data);
         }
     };
 
@@ -309,7 +309,7 @@ TEST(test_ActiveRunnable, already_running)
     try {
         runnable.run();
     }
-    catch(const AlreadyRunningException& e) {
+    catch(const AlreadyRunningException&) {
         exceptionRised = true;
     }
     for(auto i : dataList) {

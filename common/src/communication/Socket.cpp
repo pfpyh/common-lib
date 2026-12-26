@@ -25,10 +25,12 @@ SOFTWARE.
 #include "common/communication/Socket.hpp"
 #include "common/Exception.hpp"
 
+#include <cstring>
 #include <string>
 
 #if defined(WIN32)
     #include <winsock2.h>
+    #include <ws2tcpip.h>
     #pragma comment(lib, "ws2_32.lib")
 #elif defined(LINUX)
     #include <unistd.h>
@@ -37,13 +39,36 @@ SOFTWARE.
     #include <netinet/in.h>
     #include <arpa/inet.h>
     #include <cerrno>
-    #include <cstring>
 #endif
 
 namespace common::communication
 {
 namespace detail
 {
+namespace
+{
+auto error_message(const int32_t errNo) noexcept -> std::string
+{
+#if defined(WIN32)
+    char buffer[128] = {};
+    strerror_s(buffer, sizeof(buffer), errNo);
+    return std::string(buffer);
+#elif defined(LINUX)
+    char buffer[128] = {};
+    #if defined(_GNU_SOURCE)
+    return std::string(strerror_r(errNo, buffer, sizeof(buffer)));
+    #else
+    if(strerror_r(errNo, buffer, sizeof(buffer)) != 0) {
+        return std::string("unknown error");
+    }
+    return std::string(buffer);
+    #endif
+#else
+    return std::string();
+#endif
+}
+} // namespace
+
 class DetailSocket : public Socket
 {
 private:
@@ -99,11 +124,11 @@ public:
         }
 #endif
 
-        set_socket(socket(AF_INET, SOCK_STREAM, 0));
+        set_socket(static_cast<int32_t>(socket(AF_INET, SOCK_STREAM, 0)));
         if(get_socket() == 0) {
             const int32_t errNo = errno;
             std::string what("Socket error:");
-            what += strerror(errNo);
+            what += error_message(errNo);
             close();
             throw CommunicationException();
         }
@@ -123,17 +148,17 @@ public:
     {
         size_t readSize = 0;
 #if defined(WIN32)
-        if((readSize = recv(get_conn(), reinterpret_cast<char*>(buffer), size, 0)) == 0) {
+        if((readSize = recv(get_conn(), reinterpret_cast<char*>(buffer), static_cast<int>(size), 0)) == 0) {
             const int32_t errNo = errno;
             std::string what("Socket error:");
-            what += strerror(errNo);
+            what += error_message(errNo);
             throw CommunicationException(what);
         }
 #elif defined(LINUX)
         if((readSize = ::read(get_conn(), buffer, size)) == 0) {
             const int32_t errNo = errno;
             std::string what("Socket error:");
-            what += strerror(errNo);
+            what += error_message(errNo);
             throw CommunicationException(what);
         }
 #endif
@@ -145,7 +170,8 @@ public:
         return read(reinterpret_cast<void*>(buffer), size);
     }
 
-    auto read(void* buffer, const size_t size, const uint32_t millisecond) -> size_t override
+    auto read([[maybe_unused]] void* buffer, [[maybe_unused]] const size_t size,
+        [[maybe_unused]] const uint32_t millisecond) -> size_t override
     {
         size_t readSize = 0;
 #if defined(WIN32)
@@ -175,17 +201,17 @@ public:
     auto send(void* buffer, const size_t size) -> void override
     {
 #if defined(WIN32)
-        if(::send(get_conn(), reinterpret_cast<char*>(buffer), size, 0) < 0) {
+        if(::send(get_conn(), reinterpret_cast<char*>(buffer), static_cast<int>(size), 0) < 0) {
             const int32_t errNo = errno;
             std::string what("Socket error:");
-            what += strerror(errNo);
+            what += error_message(errNo);
             throw CommunicationException(what);
         }
 #elif defined(LINUX)
         if(::send(get_conn(), buffer, size, 0) < 0) {
             const int32_t errNo = errno;
             std::string what("Socket error:");
-            what += strerror(errNo);
+            what += error_message(errNo);
             throw CommunicationException(what);
         }
 #endif
@@ -208,14 +234,14 @@ public:
         sockaddr_in addrIn;
         addrIn.sin_family = AF_INET;
         addrIn.sin_addr.s_addr = INADDR_ANY;
-        addrIn.sin_port = htons(get_port());
+        addrIn.sin_port = htons(static_cast<uint16_t>(get_port()));
 
 #if defined(LINUX)
         int32_t opt = 1;
         if(::setsockopt(get_socket(), SOL_SOCKET, SO_REUSEADDR | SO_REUSEPORT, &opt, sizeof(opt)) < 0) {
             const int32_t errNo = errno;
             std::string what("Socket setsockopt error: ");
-            what += strerror(errNo);
+            what += error_message(errNo);
             close();
             throw CommunicationException(what);
         }
@@ -224,7 +250,7 @@ public:
         if(::bind(get_socket(), reinterpret_cast<sockaddr*>(&addrIn), sizeof(addrIn)) < 0) {
             const int32_t errNo = errno;
             std::string what("Server bind error: ");
-            what += strerror(errNo);
+            what += error_message(errNo);
             close();
             throw CommunicationException(what);
         }
@@ -237,7 +263,7 @@ public:
         {
             const int32_t errNo = errno;
             std::string what("Server listen error: ");
-            what += strerror(errNo);
+            what += error_message(errNo);
             close();
             throw CommunicationException(what);
         }
@@ -247,11 +273,11 @@ public:
 #elif defined(LINUX)
         socklen_t addrLen = sizeof(addrIn);
 #endif
-        set_conn(accept(get_socket(), reinterpret_cast<sockaddr*>(&addrIn), &addrLen));
+        set_conn(static_cast<int32_t>(accept(get_socket(), reinterpret_cast<sockaddr*>(&addrIn), &addrLen)));
         if(get_conn() < 0) {
             const int32_t errNo = errno;
             std::string what("Server accept error: ");
-            what += strerror(errNo);
+            what += error_message(errNo);
             close();
             throw CommunicationException(what);
         }
@@ -269,17 +295,19 @@ public:
 #if defined(WIN32)
         sockaddr_in addrIn;
         addrIn.sin_family = AF_INET;
-        addrIn.sin_addr.s_addr = inet_addr(get_address().c_str());
-        addrIn.sin_port = htons(get_port());
+        if(inet_pton(AF_INET, get_address().c_str(), &addrIn.sin_addr) <= 0) {
+            addrIn.sin_addr.s_addr = INADDR_NONE;
+        }
+        addrIn.sin_port = htons(static_cast<uint16_t>(get_port()));
 #elif defined(LINUX)
         sockaddr_in addrIn;
         addrIn.sin_family = AF_INET;
-        addrIn.sin_port = htons(get_port());
+        addrIn.sin_port = htons(static_cast<uint16_t>(get_port()));
 
         if(inet_pton(AF_INET, get_address().c_str(), &addrIn.sin_addr) <= 0) {
             const int32_t errNo = errno;
             std::string what("Client inet_pton error:");
-            what += strerror(errNo);
+            what += error_message(errNo);
             throw CommunicationException(what);
         }
 #endif
@@ -287,7 +315,7 @@ public:
         if(connect(get_socket(), reinterpret_cast<sockaddr*>(&addrIn), sizeof(addrIn)) < 0) {
             const int32_t errNo = errno;
             std::string what("Client connect error:");
-            what += strerror(errNo);
+            what += error_message(errNo);
             close();
             throw CommunicationException(what);
         }
