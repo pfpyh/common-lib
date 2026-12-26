@@ -372,7 +372,7 @@ public:
     auto listen(onAccept onAcceptHandler) noexcept -> void override
     {
         auto address = ::asio::ip::make_address(_conn._address);
-        auto endpoint = ::asio::ip::tcp::endpoint(address, _conn._port);
+        auto endpoint = ::asio::ip::tcp::endpoint(address, static_cast<::asio::ip::port_type>(_conn._port));
 
         // Bind synchronously on the caller thread so the port accepts
         // (or refuses) connections as soon as listen() returns. No

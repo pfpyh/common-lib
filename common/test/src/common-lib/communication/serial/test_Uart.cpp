@@ -170,17 +170,18 @@ TEST(test_Uart, read_success)
     EXPECT_CALL(*mockHandler, Wrapper_SetCommTimeouts(_, _)).WillOnce(Return(true));
     EXPECT_CALL(*mockHandler, Wrapper_CloseHandle(_)).Times(1);
     EXPECT_CALL(*mockHandler, Wrapper_ReadFile(::testing::_, ::testing::_, ::testing::_, ::testing::_, ::testing::_))
-        .WillRepeatedly([&input](HANDLE hFile, LPVOID lpBuffer, DWORD nNumberOfBytesToWrite,
-                            LPDWORD lpNumberOfBytesWritten, LPOVERLAPPED lpOverlapped) -> bool {
-            static size_t index = 0;
-            if(index == 4) {
-                *lpNumberOfBytesWritten = 0;
+        .WillRepeatedly(
+            [&input]([[maybe_unused]] HANDLE hFile, LPVOID lpBuffer, [[maybe_unused]] DWORD nNumberOfBytesToWrite,
+                LPDWORD lpNumberOfBytesWritten, [[maybe_unused]] LPOVERLAPPED lpOverlapped) -> bool {
+                static size_t index = 0;
+                if(index == 4) {
+                    *lpNumberOfBytesWritten = 0;
+                    return true;
+                } // timeout: success with no data
+                *reinterpret_cast<char*>(lpBuffer) = input[index++];
+                *lpNumberOfBytesWritten = 1;
                 return true;
-            } // timeout: success with no data
-            *reinterpret_cast<char*>(lpBuffer) = input[index++];
-            *lpNumberOfBytesWritten = 1;
-            return true;
-        });
+            });
 #elif defined(LINUX)
     EXPECT_CALL(*mockHandler, Wrapper_Open(_, _)).WillOnce(Return(20));
     EXPECT_CALL(*mockHandler, Wrapper_Read(_, _, _))
@@ -251,17 +252,18 @@ TEST(test_Uart, readline_success)
     EXPECT_CALL(*mockHandler, Wrapper_SetCommTimeouts(_, _)).WillOnce(Return(true));
     EXPECT_CALL(*mockHandler, Wrapper_CloseHandle(_)).Times(1);
     EXPECT_CALL(*mockHandler, Wrapper_ReadFile(::testing::_, ::testing::_, ::testing::_, ::testing::_, ::testing::_))
-        .WillRepeatedly([&input](HANDLE hFile, LPVOID lpBuffer, DWORD nNumberOfBytesToWrite,
-                            LPDWORD lpNumberOfBytesWritten, LPOVERLAPPED lpOverlapped) -> bool {
-            static size_t index = 0;
-            if(index == 4) {
-                *lpNumberOfBytesWritten = 0;
+        .WillRepeatedly(
+            [&input]([[maybe_unused]] HANDLE hFile, LPVOID lpBuffer, [[maybe_unused]] DWORD nNumberOfBytesToWrite,
+                LPDWORD lpNumberOfBytesWritten, [[maybe_unused]] LPOVERLAPPED lpOverlapped) -> bool {
+                static size_t index = 0;
+                if(index == 4) {
+                    *lpNumberOfBytesWritten = 0;
+                    return true;
+                } // timeout: success with no data
+                *reinterpret_cast<char*>(lpBuffer) = input[index++];
+                *lpNumberOfBytesWritten = 1;
                 return true;
-            } // timeout: success with no data
-            *reinterpret_cast<char*>(lpBuffer) = input[index++];
-            *lpNumberOfBytesWritten = 1;
-            return true;
-        });
+            });
 #elif defined(LINUX)
     EXPECT_CALL(*mockHandler, Wrapper_Open(_, _)).WillOnce(Return(20));
     EXPECT_CALL(*mockHandler, Wrapper_Read(_, _, _))

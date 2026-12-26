@@ -95,7 +95,7 @@ public:
         // Before IOContext::run() no handler can run, so bind directly.
         auto bind = [this]() {
             _generation.fetch_add(1);
-            ::asio::ip::udp::endpoint local(::asio::ip::udp::v4(), _conn._port);
+            ::asio::ip::udp::endpoint local(::asio::ip::udp::v4(), static_cast<::asio::ip::port_type>(_conn._port));
             _socket.open(local.protocol());
             _socket.set_option(::asio::ip::udp::socket::reuse_address(true));
             _socket.bind(local);
@@ -212,7 +212,8 @@ public:
         onSend onSendHandler /*= nullptr*/, onError onErrorHandler /*= nullptr*/) noexcept -> void override
     {
         auto buffer = std::make_shared<std::vector<uint8_t>>(data);
-        ::asio::ip::udp::endpoint endpoint(::asio::ip::make_address(dest._address), dest._port);
+        ::asio::ip::udp::endpoint endpoint(
+            ::asio::ip::make_address(dest._address), static_cast<::asio::ip::port_type>(dest._port));
 
         // Strong capture: the send keeps the socket alive until it
         // completes, so releasing the shared_ptr right after send()

@@ -91,10 +91,10 @@ TEST_F(test_Event, async_event)
     auto future = promise->get_future();
 
     // when
-    auto provider = EventPublisher<DataType>::create(conn, 10);
+    auto provider = EventPublisher<DataType>::create(conn, static_cast<uint16_t>(10));
     provider->regist();
 
-    auto consumer = EventSubscriber<DataType>::create(conn, 10);
+    auto consumer = EventSubscriber<DataType>::create(conn, static_cast<uint16_t>(10));
     consumer->subscribe([promise](const DataType& data) { promise->set_value(data); },
         [&provider]() { provider->publish(DataType()); });
 
@@ -109,16 +109,16 @@ TEST_F(test_Event, topic_isolation)
     auto promise = std::make_shared<std::promise<void>>();
     auto future = promise->get_future();
 
-    auto provider = EventPublisher<DataType>::create(conn, 20);
+    auto provider = EventPublisher<DataType>::create(conn, static_cast<uint16_t>(20));
     provider->regist();
 
-    auto consumer = EventSubscriber<DataType>::create(conn, 10);
+    auto consumer = EventSubscriber<DataType>::create(conn, static_cast<uint16_t>(10));
     consumer->subscribe([promise](const DataType&) { promise->set_value(); });
 
     // when
     // Use a dummy subscriber on topic 20 to guarantee publish happens after broker registration
     auto ready = std::make_shared<std::promise<void>>();
-    auto dummy = EventSubscriber<DataType>::create(conn, 20);
+    auto dummy = EventSubscriber<DataType>::create(conn, static_cast<uint16_t>(20));
     dummy->subscribe([](const DataType&) {},
         [&provider, ready]() {
             provider->publish(DataType());
@@ -139,7 +139,7 @@ TEST_F(test_Event, multiple_subscribers_same_topic)
     auto future1 = promise1->get_future();
     auto future2 = promise2->get_future();
 
-    auto provider = EventPublisher<DataType>::create(conn, 10);
+    auto provider = EventPublisher<DataType>::create(conn, static_cast<uint16_t>(10));
     provider->regist();
 
     // when
@@ -151,10 +151,10 @@ TEST_F(test_Event, multiple_subscribers_same_topic)
         }
     };
 
-    auto consumer1 = EventSubscriber<DataType>::create(conn, 10);
+    auto consumer1 = EventSubscriber<DataType>::create(conn, static_cast<uint16_t>(10));
     consumer1->subscribe([promise1](const DataType&) { promise1->set_value(); }, onSubscribed);
 
-    auto consumer2 = EventSubscriber<DataType>::create(conn, 10);
+    auto consumer2 = EventSubscriber<DataType>::create(conn, static_cast<uint16_t>(10));
     consumer2->subscribe([promise2](const DataType&) { promise2->set_value(); }, onSubscribed);
 
     // then
@@ -170,11 +170,11 @@ TEST_F(test_Event, multiple_publishes)
     auto future = promise->get_future();
     auto recvCount = std::make_shared<std::atomic<int>>(0);
 
-    auto provider = EventPublisher<DataType>::create(conn, 10);
+    auto provider = EventPublisher<DataType>::create(conn, static_cast<uint16_t>(10));
     provider->regist();
 
     // when
-    auto consumer = EventSubscriber<DataType>::create(conn, 10);
+    auto consumer = EventSubscriber<DataType>::create(conn, static_cast<uint16_t>(10));
     consumer->subscribe(
         [recvCount, promise, N](const DataType&) {
             if(recvCount->fetch_add(1) + 1 == N) {
@@ -195,7 +195,7 @@ TEST_F(test_Event, multiple_publishes)
 TEST_F(test_Event, publish_before_connect)
 {
     // given
-    auto provider = EventPublisher<DataType>::create(conn, 10);
+    auto provider = EventPublisher<DataType>::create(conn, static_cast<uint16_t>(10));
 
     // when
     ASSERT_NO_THROW(provider->publish(DataType()));
@@ -205,7 +205,7 @@ TEST_F(test_Event, publish_before_connect)
     auto future = promise->get_future();
 
     provider->regist();
-    auto consumer = EventSubscriber<DataType>::create(conn, 10);
+    auto consumer = EventSubscriber<DataType>::create(conn, static_cast<uint16_t>(10));
     consumer->subscribe(
         [promise](const DataType&) { promise->set_value(); }, [&provider]() { provider->publish(DataType()); });
 
@@ -222,11 +222,11 @@ TEST_F(test_Event, double_regist)
     auto promise = std::make_shared<std::promise<void>>();
     auto future = promise->get_future();
 
-    auto provider = EventPublisher<DataType>::create(conn, 10);
+    auto provider = EventPublisher<DataType>::create(conn, static_cast<uint16_t>(10));
     provider->regist();
 
     // when
-    auto consumer = EventSubscriber<DataType>::create(conn, 10);
+    auto consumer = EventSubscriber<DataType>::create(conn, static_cast<uint16_t>(10));
     consumer->subscribe([recvCount](const DataType&) { recvCount->fetch_add(1); },
         [&provider, promise]() {
             provider->regist();
@@ -251,11 +251,11 @@ TEST_F(test_Event, double_subscribe)
     auto promise = std::make_shared<std::promise<void>>();
     auto future = promise->get_future();
 
-    auto provider = EventPublisher<DataType>::create(conn, 10);
+    auto provider = EventPublisher<DataType>::create(conn, static_cast<uint16_t>(10));
     provider->regist();
 
     // when
-    auto consumer = EventSubscriber<DataType>::create(conn, 10);
+    auto consumer = EventSubscriber<DataType>::create(conn, static_cast<uint16_t>(10));
     consumer->subscribe([recvCount](const DataType&) { recvCount->fetch_add(1); },
         [&consumer, &provider, promise, recvCount]() {
             consumer->subscribe([recvCount](const DataType&) { recvCount->fetch_add(1); });
@@ -277,10 +277,10 @@ TEST_F(test_Event, unsubscribe)
     auto firstRecv = std::make_shared<std::promise<void>>();
     auto firstFuture = firstRecv->get_future();
 
-    auto provider = EventPublisher<DataType>::create(conn, 10);
+    auto provider = EventPublisher<DataType>::create(conn, static_cast<uint16_t>(10));
     provider->regist();
 
-    auto consumer = EventSubscriber<DataType>::create(conn, 10);
+    auto consumer = EventSubscriber<DataType>::create(conn, static_cast<uint16_t>(10));
     consumer->subscribe(
         [recvCount, firstRecv](const DataType&) {
             if(recvCount->fetch_add(1) == 0) {

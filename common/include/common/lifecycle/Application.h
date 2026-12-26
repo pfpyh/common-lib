@@ -42,7 +42,7 @@ inline std::string appName{"application"};
 {
     return appPath;
 }
-static auto get_app_name() -> const std::string&
+[[maybe_unused]] static auto get_app_name() -> const std::string&
 {
     return appName;
 }
