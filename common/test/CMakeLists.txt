@@ -28,6 +28,14 @@ set(DEPENDENCIES ${DEPENDENCIES}
 
 add_executable(${TARGET_NAME} ${SOURCES})
 
+if(MSVC)
+    # COMMO-76 measurement step: /W4 without /WX, own code only.
+    # Headers under extern/ (googletest/asio/flatbuffers) are external.
+    target_compile_options(${TARGET_NAME} PRIVATE
+                           /W4 /external:W0
+                           "/external:I${CMAKE_SOURCE_DIR}/extern")
+endif()
+
 target_include_directories(${TARGET_NAME}
                            PRIVATE 
                            ${INCLUDES})
@@ -91,7 +99,8 @@ if(COMMON_LIB_BUILD_MATH)
 endif()
 if(MSVC)
     target_compile_options(test-standalone-headers PRIVATE
-        /USTRICT_MODE_ENABLED /ULINUX /UWINDOWS)
+        /USTRICT_MODE_ENABLED /ULINUX /UWINDOWS
+        /W4 /external:W0 "/external:I${CMAKE_SOURCE_DIR}/extern")
 else()
     target_compile_options(test-standalone-headers PRIVATE
         -USTRICT_MODE_ENABLED -ULINUX -UWINDOWS -Wno-unused-function)

@@ -72,7 +72,7 @@ private: \
         InstanceGuard() \
         { \
             bool expected = false; \
-            if (!ClassName::_isSingleInstance.compare_exchange_strong(expected, true)) { \
+            if(!ClassName::_isSingleInstance.compare_exchange_strong(expected, true)) { \
                 assert(false && #ClassName " can be created only once!"); \
                 std::terminate(); \
             } \

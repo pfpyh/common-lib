@@ -30,19 +30,22 @@ namespace common::asio
 {
 auto TcpTransport::connect() -> void
 {
-    if(_socket)
-    {
+    if(_socket) {
         LogDebug << "connection already established";
-        if constexpr (STRICT_MODE_ENABLED) { std::abort(); }
+        if constexpr(STRICT_MODE_ENABLED) {
+            std::abort();
+        }
         return;
     }
     _socket = AsyncTcpSocket::create(_conn);
 
     auto self = shared_from_this();
-    _socket->connect([self]() {
-        LogDebug << "connected to broker";
-        self->_connected.store(true);
-    }, [](const auto& ec) { LogError << "connect: " << ec; });
+    _socket->connect(
+        [self]() {
+            LogDebug << "connected to broker";
+            self->_connected.store(true);
+        },
+        [](const auto& ec) { LogError << "connect: " << ec; });
 }
 
 auto TcpTransport::connected() -> bool
@@ -55,7 +58,9 @@ auto TcpTransport::disconnect() -> void
     using namespace common::communication;
 
     ::asio::post(_strand, [self = shared_from_this()]() {
-        if(!self->_socket) { return; }
+        if(!self->_socket) {
+            return;
+        }
 
         self->_socket->disconnect();
         self->_socket.reset();
@@ -69,54 +74,55 @@ auto TcpTransport::publish(const Bytes& payload) -> void
 
     auto self = shared_from_this();
     ::asio::post(_strand, [self, payload]() {
-        if(!self->_connected.load())
-        { 
+        if(!self->_connected.load()) {
             LogDebug << "event is not connected";
-            return; 
+            return;
         }
 
-        self->_socket->send(Frame::make(self->_topic, Frame::DATA, payload), 
-                            nullptr, [](const auto& ec) {
-            if (ec) { LogError << "send error: " << ec; }
+        self->_socket->send(Frame::make(self->_topic, Frame::DATA, payload), nullptr, [](const auto& ec) {
+            if(ec) {
+                LogError << "send error: " << ec;
+            }
         });
     });
 }
 
-auto TcpTransport::subscribe(communication::onMessage onMessageHandler, 
-                             communication::onSubscribed onSubscribedHandler) -> void
+auto TcpTransport::subscribe(communication::onMessage onMessageHandler, communication::onSubscribed onSubscribedHandler)
+    -> void
 {
     using namespace common::communication;
 
-    if(_socket)
-    {
+    if(_socket) {
         LogDebug << "connection already established";
-        if constexpr (STRICT_MODE_ENABLED) { std::abort(); }
+        if constexpr(STRICT_MODE_ENABLED) {
+            std::abort();
+        }
         return;
     }
     _socket = AsyncTcpSocket::create(_conn);
 
     auto self = shared_from_this();
-    _socket->connect([self, onMessage = std::move(onMessageHandler), onSubscribed = std::move(onSubscribedHandler)]() mutable {
-        self->_connected.store(true);
-        self->_socket->send(Frame::make(self->_topic, Frame::REGIST));
-        self->_socket->receive([onMessage = std::move(onMessage),
-                                onSubscribed = std::move(onSubscribed)]
-                                (const Bytes& raw) {
-            auto frame = Frame::parse(raw);
-            switch(frame._type)
-            {
-                case Frame::ACK: // Subscribed
-                    onSubscribed();
-                    break;
-                case Frame::DATA:
-                    onMessage(frame.payload);
-                    break;
-                default:
-                    LogError << "undefined message type received";
-                    break;
-            }
-        }, [](const auto& ec) { LogError << "receive: " << ec; });
-
-    }, [](const auto& ec) { LogError << "connect: " << ec; });
+    _socket->connect(
+        [self, onMessage = std::move(onMessageHandler), onSubscribed = std::move(onSubscribedHandler)]() mutable {
+            self->_connected.store(true);
+            self->_socket->send(Frame::make(self->_topic, Frame::REGIST));
+            self->_socket->receive(
+                [onMessage = std::move(onMessage), onSubscribed = std::move(onSubscribed)](const Bytes& raw) {
+                    auto frame = Frame::parse(raw);
+                    switch(frame._type) {
+                        case Frame::ACK: // Subscribed
+                            onSubscribed();
+                            break;
+                        case Frame::DATA:
+                            onMessage(frame.payload);
+                            break;
+                        default:
+                            LogError << "undefined message type received";
+                            break;
+                    }
+                },
+                [](const auto& ec) { LogError << "receive: " << ec; });
+        },
+        [](const auto& ec) { LogError << "connect: " << ec; });
 }
 } // namespace common::asio

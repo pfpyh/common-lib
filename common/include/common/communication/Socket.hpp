@@ -36,7 +36,11 @@ namespace common::communication
 {
 struct Protocol
 {
-    enum type : uint8_t { TCP, UDP };
+    enum type : uint8_t
+    {
+        TCP,
+        UDP
+    };
 };
 
 struct Connection
@@ -48,7 +52,7 @@ struct Connection
 
 class COMMON_LIB_API SocketType
 {
-public :
+public:
     enum type : uint8_t
     {
         SERVER,
@@ -56,18 +60,17 @@ public :
     };
 };
 
-class COMMON_LIB_API Socket : public NonCopyable
-                            , public Factory<Socket>
+class COMMON_LIB_API Socket : public NonCopyable, public Factory<Socket>
 {
     friend class Factory<Socket>;
-    
-public :
+
+public:
     virtual ~Socket() = default;
 
-public :
+public:
     static auto __create(SocketType::type socketType) -> std::shared_ptr<Socket>;
 
-public :
+public:
     virtual auto prepare(const std::string& address, const int32_t port) -> void = 0;
     virtual auto open() -> void = 0;
     virtual auto close() -> void = 0;

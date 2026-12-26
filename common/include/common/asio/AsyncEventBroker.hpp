@@ -44,21 +44,18 @@ class COMMON_LIB_API ClientSession : public std::enable_shared_from_this<ClientS
     using onUnsubscribe = std::function<void(std::shared_ptr<ClientSession>)>;
     using onEvent = std::function<void(uint16_t, const Bytes&)>;
 
-private :
+private:
     std::shared_ptr<asio::AsyncTcpSocket> _socket;
     onSubscribe _onSubscribe;
     onUnsubscribe _onUnsubscribe;
     onEvent _onEvent;
 
-public :
-    explicit ClientSession(std::shared_ptr<asio::AsyncTcpSocket> socket,
-                           onSubscribe onSubscribe,
-                           onUnsubscribe onUnsubscribe,
-                           onEvent onEvent)
-        : _socket(std::move(socket))
-        , _onSubscribe(std::move(onSubscribe))
-        , _onUnsubscribe(std::move(onUnsubscribe))
-        , _onEvent(std::move(onEvent)) {}
+public:
+    explicit ClientSession(std::shared_ptr<asio::AsyncTcpSocket> socket, onSubscribe onSubscribe,
+        onUnsubscribe onUnsubscribe, onEvent onEvent)
+            : _socket(std::move(socket)), _onSubscribe(std::move(onSubscribe)),
+              _onUnsubscribe(std::move(onUnsubscribe)), _onEvent(std::move(onEvent))
+    {}
 
     /**
      * @brief Starts the async receive loop for this session.
@@ -73,7 +70,7 @@ public :
      */
     auto send(const Bytes& bytesFrame) -> void;
 
-private :
+private:
     auto onReceive(const Bytes& raw) -> void;
 };
 
@@ -84,11 +81,11 @@ private :
  */
 class COMMON_LIB_API TopicRegistry
 {
-private :
+private:
     std::unordered_map<uint16_t, std::vector<std::weak_ptr<ClientSession>>> _sessions;
     std::shared_mutex _lock;
 
-public :
+public:
     /**
      * @brief Registers a session under a topic.
      * @param topic Topic identifier.
@@ -123,11 +120,11 @@ class COMMON_LIB_API AsyncEventBroker : public NonCopyable
 {
     SINGLE_INSTANCE_ONLY(AsyncEventBroker)
 
-private :
+private:
     std::shared_ptr<AsyncTcpListener> _listener;
     std::shared_ptr<TopicRegistry> _registry = std::make_shared<TopicRegistry>();
 
-public :
+public:
     /**
      * @brief Starts accepting connections on the given address and port.
      * @param conn Connection parameters; protocol must be TCP.

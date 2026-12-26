@@ -33,17 +33,15 @@ class LowPassFilter
 {
 private:
     T _prev;
-    T _alpha ;
+    T _alpha;
     bool _first = true;
 
 public:
-    LowPassFilter(const T& init, const T& alpha)
-        : _prev(init), _alpha(alpha) {};
+    LowPassFilter(const T& init, const T& alpha) : _prev(init), _alpha(alpha) {};
 
-    auto run(const T& x)->T
+    auto run(const T& x) -> T
     {
-        if (_first)
-        {
+        if(_first) {
             _prev = x;
             _first = false;
         }

@@ -35,11 +35,14 @@ TEST(test_Timer, start)
 {
     // given
     uint8_t count = 0;
-    auto timer = Timer::create([&count]() -> bool{
-        ++count;
-        if (count == 10) return false;
-        return true;
-    }, std::chrono::milliseconds(10));
+    auto timer = Timer::create(
+        [&count]() -> bool {
+            ++count;
+            if(count == 10)
+                return false;
+            return true;
+        },
+        std::chrono::milliseconds(10));
 
     // when
     auto future = timer->start();
@@ -53,11 +56,14 @@ TEST(test_Timer, stop)
 {
     // given
     uint8_t count = 0;
-    auto timer = Timer::create([&count]() -> bool{
-        ++count;
-        if (count == 255) return false;
-        return true;
-    }, std::chrono::milliseconds(10));
+    auto timer = Timer::create(
+        [&count]() -> bool {
+            ++count;
+            if(count == 255)
+                return false;
+            return true;
+        },
+        std::chrono::milliseconds(10));
 
     // when
     auto future = timer->start();
@@ -75,14 +81,15 @@ TEST(test_Timer, async_start)
     bool result = false;
     std::shared_ptr<std::future<void>> future;
     {
-        future = std::make_shared<std::future<void>>(Timer::async([&isRunning, &result]() -> bool{
-            if(!isRunning.load()) 
-            {
-                result = true;
-                return false;
-            }
-            return true;
-        }, std::chrono::milliseconds(10)));
+        future = std::make_shared<std::future<void>>(Timer::async(
+            [&isRunning, &result]() -> bool {
+                if(!isRunning.load()) {
+                    result = true;
+                    return false;
+                }
+                return true;
+            },
+            std::chrono::milliseconds(10)));
     }
 
     // when

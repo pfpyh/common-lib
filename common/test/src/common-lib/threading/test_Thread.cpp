@@ -27,8 +27,8 @@ SOFTWARE.
 #include <vector>
 
 #if defined(LINUX)
-#include <fstream>
-#include <string>
+    #include <fstream>
+    #include <string>
 #endif
 
 #include "common/threading/Thread.hpp"
@@ -57,9 +57,7 @@ TEST(test_Thread, create)
     auto t = Thread::create();
 
     // when
-    auto future = t->start([&value](){
-        value = true;
-    });
+    auto future = t->start([&value]() { value = true; });
     t->detach();
     future.wait();
 
@@ -72,15 +70,19 @@ TEST(test_Thread, start_already_running)
     // given
     std::atomic<bool> running{true};
     auto t = Thread::create();
-    auto future = t->start([&running](){
-        while(running.load()) 
+    auto future = t->start([&running]() {
+        while(running.load())
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
     });
 
     // when & then
     bool catched = false;
-    try { t->start([&running](){}); }
-    catch([[maybe_unused]] AlreadyRunningException &e) { catched = true; }
+    try {
+        t->start([&running]() {});
+    }
+    catch([[maybe_unused]] AlreadyRunningException& e) {
+        catched = true;
+    }
     ASSERT_TRUE(catched);
 
     running.store(false);
@@ -88,17 +90,18 @@ TEST(test_Thread, start_already_running)
 
     catched = false;
     running.store(true);
-    try
-    {
-        auto future_ = t->start([&running](){
-        while(running.load()) 
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    try {
+        auto future_ = t->start([&running]() {
+            while(running.load())
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
         });
 
         running.store(false);
         future_.wait();
     }
-    catch([[maybe_unused]] AlreadyRunningException &e) { catched = true; }
+    catch([[maybe_unused]] AlreadyRunningException& e) {
+        catched = true;
+    }
     ASSERT_FALSE(catched);
 }
 
@@ -107,16 +110,20 @@ TEST(test_Thread, start_already_running_detached)
     // given
     std::atomic<bool> running{true};
     auto t = Thread::create();
-    auto future = t->start([&running](){
-        while(running.load()) 
+    auto future = t->start([&running]() {
+        while(running.load())
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
     });
     t->detach();
 
     // when & then
     bool catched = false;
-    try { t->start([&running](){}); }
-    catch([[maybe_unused]] AlreadyRunningException &e) { catched = true; }
+    try {
+        t->start([&running]() {});
+    }
+    catch([[maybe_unused]] AlreadyRunningException& e) {
+        catched = true;
+    }
     ASSERT_TRUE(catched);
 
     running.store(false);
@@ -124,18 +131,19 @@ TEST(test_Thread, start_already_running_detached)
 
     catched = false;
     running.store(true);
-    try
-    {
-        auto future_ = t->start([&running](){
-        while(running.load()) 
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    try {
+        auto future_ = t->start([&running]() {
+            while(running.load())
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
         });
         t->detach();
 
         running.store(false);
         future_.wait();
     }
-    catch([[maybe_unused]] AlreadyRunningException &e) { catched = true; }
+    catch([[maybe_unused]] AlreadyRunningException& e) {
+        catched = true;
+    }
     ASSERT_FALSE(catched);
 }
 
@@ -156,8 +164,8 @@ TEST(test_Thread, set_name_priority_before_start)
 #endif
     ASSERT_TRUE(t->set_priority(testThreadPrio));
 
-    auto future = t->start([&running](){
-        while(running.load()) 
+    auto future = t->start([&running]() {
+        while(running.load())
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
     });
 
@@ -188,8 +196,8 @@ TEST(test_Thread, set_name_priority_after_start)
 #endif
     ASSERT_TRUE(t->set_priority(testThreadPrio));
 
-    auto future = t->start([&running](){
-        while(running.load()) 
+    auto future = t->start([&running]() {
+        while(running.load())
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
     });
 
@@ -216,7 +224,7 @@ TEST(test_Thread, native_name_applied_before_and_after_start)
     t->set_name("cl_native_1");
 
     // when
-    auto future = t->start([&running](){
+    auto future = t->start([&running]() {
         while(running.load())
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
     });
@@ -243,7 +251,7 @@ TEST(test_Thread, native_name_truncated_to_15_chars_on_linux)
     t->set_name("cl_native_long_name");
 
     // when
-    auto future = t->start([&running](){
+    auto future = t->start([&running]() {
         while(running.load())
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
     });
@@ -266,7 +274,7 @@ TEST(test_Thread, set_priority_after_start_applies_and_returns_to_default)
 {
     // Probe whether this environment allows scheduling-policy changes at
     // all (containers may block them); SCHED_BATCH needs no privilege.
-    struct sched_param param {};
+    struct sched_param param{};
     param.sched_priority = 0;
     if(0 != sched_setscheduler(0, SCHED_BATCH, &param))
         GTEST_SKIP() << "scheduling policy change not permitted here";
@@ -275,7 +283,7 @@ TEST(test_Thread, set_priority_after_start_applies_and_returns_to_default)
     // given
     std::atomic<bool> running{true};
     auto t = Thread::create();
-    auto future = t->start([&running](){
+    auto future = t->start([&running]() {
         while(running.load())
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
     });
@@ -292,8 +300,7 @@ TEST(test_Thread, set_priority_after_start_applies_and_returns_to_default)
 
     // when: an invalid combination fails and keeps the cached priority
     EXPECT_FALSE(t->set_priority({Thread::Policies::OTHER, 15}));
-    EXPECT_EQ(t->get_priority(),
-              Thread::Priority({Thread::Policies::DEFAULT, Thread::Level::DEFAULT}));
+    EXPECT_EQ(t->get_priority(), Thread::Priority({Thread::Policies::DEFAULT, Thread::Level::DEFAULT}));
     EXPECT_EQ(sched_getscheduler(tid), SCHED_OTHER);
 
     running.store(false);
@@ -307,9 +314,7 @@ TEST(test_Thread, async)
     std::atomic<bool> value{false};
 
     // when
-    auto future = Thread::async([&value](){
-        value.store(true); 
-    });
+    auto future = Thread::async([&value]() { value.store(true); });
     future.wait();
 
     // then
@@ -322,12 +327,11 @@ TEST(test_Thread, set_name_priority_concurrent_with_start)
     auto t = Thread::create();
     std::atomic<bool> go{false};
     std::vector<std::thread> callers;
-    for(int i = 0; i < 4; ++i)
-    {
-        callers.emplace_back([&t, &go, i](){
-            while(!go.load()) std::this_thread::yield();
-            for(int n = 0; n < 200; ++n)
-            {
+    for(int i = 0; i < 4; ++i) {
+        callers.emplace_back([&t, &go, i]() {
+            while(!go.load())
+                std::this_thread::yield();
+            for(int n = 0; n < 200; ++n) {
                 t->set_name("race_" + std::to_string(i));
 #if defined(WIN32)
                 t->set_priority(Thread::Policies::DEFAULT);
@@ -340,11 +344,12 @@ TEST(test_Thread, set_name_priority_concurrent_with_start)
         });
     }
     go.store(true);
-    auto future = t->start([&running](){
+    auto future = t->start([&running]() {
         while(running.load())
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
     });
-    for(auto& caller : callers) caller.join();
+    for(auto& caller : callers)
+        caller.join();
 
     t->set_name("race_final");
     EXPECT_EQ(t->get_name(), "race_final");

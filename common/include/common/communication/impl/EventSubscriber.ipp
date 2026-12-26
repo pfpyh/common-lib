@@ -31,7 +31,8 @@ namespace common::communication
 {
 template <typename DataType>
 EventSubscriber<DataType>::EventSubscriber(std::shared_ptr<EventTransport>&& transport)
-    : _transport(std::move(transport)) {}
+        : _transport(std::move(transport))
+{}
 
 template <typename DataType>
 EventSubscriber<DataType>::~EventSubscriber()
@@ -41,21 +42,24 @@ EventSubscriber<DataType>::~EventSubscriber()
 
 template <typename DataType>
 auto EventSubscriber<DataType>::subscribe(std::function<void(const DataType& data)> onEventHandler,
-                                          std::function<void()> onSubscribedHandler /*= nullptr*/) -> void
+    std::function<void()> onSubscribedHandler /*= nullptr*/) -> void
 {
-    if(_transport->connected()) 
-    { 
+    if(_transport->connected()) {
         LogDebug << "already subscribed";
-        if constexpr (STRICT_MODE_ENABLED) { std::abort(); }
-        return; 
+        if constexpr(STRICT_MODE_ENABLED) {
+            std::abort();
+        }
+        return;
     }
 
     _handler = std::move(onEventHandler);
-    _transport->subscribe([handler = _handler](Bytes bytes) {
-        DataType data;
-        data << bytes;
-        handler(data);
-    }, onSubscribedHandler);
+    _transport->subscribe(
+        [handler = _handler](Bytes bytes) {
+            DataType data;
+            data << bytes;
+            handler(data);
+        },
+        onSubscribedHandler);
 }
 
 template <typename DataType>
@@ -65,15 +69,14 @@ auto EventSubscriber<DataType>::unsubscribe() -> void
 }
 
 template <typename DataType>
-auto EventSubscriber<DataType>::__create(const Connection& conn, uint16_t topic) noexcept -> std::unique_ptr<EventSubscriber>
+auto EventSubscriber<DataType>::__create(const Connection& conn, uint16_t topic) noexcept
+    -> std::unique_ptr<EventSubscriber>
 {
-    if(conn._protocol == Protocol::TCP)
-    {
+    if(conn._protocol == Protocol::TCP) {
         auto transport = std::make_shared<asio::TcpTransport>(conn, topic);
         return std::unique_ptr<EventSubscriber>(new EventSubscriber(std::move(transport)));
     }
-    if(conn._protocol == Protocol::UDP)
-    {
+    if(conn._protocol == Protocol::UDP) {
         LogError << "not implemented for UDP";
         std::abort();
     }

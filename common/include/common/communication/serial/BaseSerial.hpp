@@ -4,7 +4,7 @@ namespace common::communication
 {
 class BaseSerial
 {
-public :
+public:
     virtual ~BaseSerial() = default;
 
     virtual auto open() -> bool = 0;

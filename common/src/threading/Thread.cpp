@@ -34,18 +34,17 @@ SOFTWARE.
 #include <mutex>
 
 #if defined(LINUX)
-#include <unistd.h>
-#include <sys/syscall.h>
+    #include <unistd.h>
+    #include <sys/syscall.h>
 #endif
 
 namespace common::threading
 {
 namespace detail
 {
-class ThreadDetail final : public Thread
-                         , public std::enable_shared_from_this<ThreadDetail>
+class ThreadDetail final : public Thread, public std::enable_shared_from_this<ThreadDetail>
 {
-private :
+private:
     // Guards _thread, _priority, _name and _starting so start() can race
     // set_priority()/set_name() without dereferencing a half-assigned
     // _thread or tearing the cached values. _joinLock serializes join()
@@ -64,17 +63,16 @@ private :
     std::atomic<uint64_t> _tid{0};
     std::atomic<bool> _started{false};
 
-public :
+public:
     ~ThreadDetail() noexcept final = default;
 
-public :
+public:
     auto start(std::function<void()>&& func) -> std::future<void> override
     {
         std::shared_ptr<std::thread> previous;
         {
             std::lock_guard<std::mutex> lock(_lock);
-            if(_started.load() || _starting)
-            {
+            if(_started.load() || _starting) {
                 LogError << "[" << std::hex << _tid.load() << "][" << _name << "] thread already running";
                 throw AlreadyRunningException();
             }
@@ -84,14 +82,13 @@ public :
 
         // Join outside _lock: the finishing worker may still call
         // set_priority()/set_name() on this object.
-        if(previous && previous->joinable())
-        {
+        if(previous && previous->joinable()) {
             std::lock_guard<std::mutex> joinLock(_joinLock);
-            if(previous->joinable()) previous->join();
+            if(previous->joinable())
+                previous->join();
         }
 
-        try
-        {
+        try {
             // Hold _lock across thread creation and initialization so a
             // concurrent set_priority()/set_name() either lands in the
             // cached values this start applies, or applies to the fully
@@ -103,12 +100,8 @@ public :
             auto future = promise->get_future();
             auto initPromise = std::make_shared<std::promise<void>>();
             auto initFuture = initPromise->get_future();
-            _thread = std::make_shared<std::thread>([this,
-                                                     work = std::move(func),
-                                                     ip = std::move(initPromise),
-                                                     promise,
-                                                     priority = _priority,
-                                                     name = _name]() {
+            _thread = std::make_shared<std::thread>([this, work = std::move(func), ip = std::move(initPromise), promise,
+                                                        priority = _priority, name = _name]() {
 #if (STRICT_MODE_ENABLED)
                 lifecycle::Resource<Thread> resource;
                 resource.track(shared_from_this());
@@ -135,8 +128,7 @@ public :
             _starting = false;
             return future;
         }
-        catch(...)
-        {
+        catch(...) {
             std::lock_guard<std::mutex> lock(_lock);
             _starting = false;
             throw;
@@ -152,8 +144,7 @@ public :
     {
         std::lock_guard<std::mutex> joinLock(_joinLock);
         std::lock_guard<std::mutex> lock(_lock);
-        if(!_thread || !_thread->joinable())
-        {
+        if(!_thread || !_thread->joinable()) {
             LogError << "[" << std::hex << _tid.load() << "][" << _name << "] can't detach";
             throw BadHandlingException("invalid thread");
         }
@@ -186,26 +177,25 @@ public :
     // Applies unconditionally, including the default priority, so a thread
     // raised to a real-time policy can be returned to the default. The old
     // code skipped the default, which made that return a silent no-op.
-    auto apply_native_priority(std::thread::native_handle_type handle,
-                               const Priority& priority,
-                               const std::string& name) -> bool
+    auto apply_native_priority(
+        std::thread::native_handle_type handle, const Priority& priority, const std::string& name) -> bool
     {
 #if defined(WIN32)
-        if(false == SetThreadPriority(handle, priority))
-        {
-            LogWarn << "[" << std::hex << _tid.load() << std::dec << "][" << name << "] failed to set thread priority (" << GetLastError() << ")";
+        if(false == SetThreadPriority(handle, priority)) {
+            LogWarn << "[" << std::hex << _tid.load() << std::dec << "][" << name << "] failed to set thread priority ("
+                    << GetLastError() << ")";
             return false;
         }
 #elif defined(LINUX)
-        struct sched_param param {};
+        struct sched_param param{};
         param.sched_priority = std::get<1>(priority);
         // pthread_setschedparam takes the pthread_t handle; the old code
         // passed it to sched_setscheduler, whose first argument is a pid.
         // It reports errors through its return value, not errno.
         const int result = pthread_setschedparam(handle, std::get<0>(priority), &param);
-        if(0 != result)
-        {
-            LogWarn << "[" << std::hex << _tid.load() << std::dec << "][" << name << "] failed to set thread priority (" << result << ")";
+        if(0 != result) {
+            LogWarn << "[" << std::hex << _tid.load() << std::dec << "][" << name << "] failed to set thread priority ("
+                    << result << ")";
             return false;
         }
 #endif
@@ -230,17 +220,17 @@ public :
 #if defined(WIN32)
         std::wstring wideName(name.begin(), name.end());
         const HRESULT result = SetThreadDescription(handle, wideName.c_str());
-        if(FAILED(result))
-        {
-            LogWarn << "[" << std::hex << _tid.load() << std::dec << "][" << name << "] failed to set thread name (" << result << ")";
+        if(FAILED(result)) {
+            LogWarn << "[" << std::hex << _tid.load() << std::dec << "][" << name << "] failed to set thread name ("
+                    << result << ")";
         }
 #elif defined(LINUX)
         constexpr size_t maxNativeNameLength = 15;
         const std::string nativeName = name.substr(0, maxNativeNameLength);
         const int result = pthread_setname_np(handle, nativeName.c_str());
-        if(0 != result)
-        {
-            LogWarn << "[" << std::hex << _tid.load() << std::dec << "][" << name << "] failed to set thread name (" << result << ")";
+        if(0 != result) {
+            LogWarn << "[" << std::hex << _tid.load() << std::dec << "][" << name << "] failed to set thread name ("
+                    << result << ")";
         }
 #endif
     }
@@ -248,19 +238,18 @@ public :
     auto set_priority(const Priority& priority) -> bool override
     {
         std::lock_guard<std::mutex> lock(_lock);
-        if(_started.load() && (!_thread || !_thread->joinable()))
-        {
+        if(_started.load() && (!_thread || !_thread->joinable())) {
             LogError << "[" << std::hex << _tid.load() << "][" << _name << "] can't set thread priority";
             throw BadHandlingException("invalid thread");
         }
-        if(!_started.load())
-        {
+        if(!_started.load()) {
             _priority = priority;
             return true;
         }
         // Keep the cached priority unchanged when applying fails, so
         // get_priority() does not claim a priority the thread does not have.
-        if(!apply_native_priority(_thread->native_handle(), priority, _name)) return false;
+        if(!apply_native_priority(_thread->native_handle(), priority, _name))
+            return false;
         _priority = priority;
         return true;
     }
@@ -274,13 +263,13 @@ public :
     auto set_name(const std::string& name) -> void
     {
         std::lock_guard<std::mutex> lock(_lock);
-        if(_started.load() && (!_thread || !_thread->joinable()))
-        {
+        if(_started.load() && (!_thread || !_thread->joinable())) {
             LogError << "[" << std::hex << _tid.load() << "][" << _name << "] can't set thread name (" << name << ")";
             throw BadHandlingException("invalid thread");
         }
         _name = name;
-        if(!_started.load()) return;
+        if(!_started.load())
+            return;
 
         apply_native_name(_thread->native_handle(), name);
     }
@@ -299,7 +288,7 @@ public :
 
 auto Thread::__create() noexcept -> std::shared_ptr<Thread>
 {
-    auto t = std::shared_ptr<Thread>(new detail::ThreadDetail, [](detail::ThreadDetail* obj){
+    auto t = std::shared_ptr<Thread>(new detail::ThreadDetail, [](detail::ThreadDetail* obj) {
         obj->join();
         delete obj;
     });
@@ -312,12 +301,12 @@ auto Thread::async(std::function<void()>&& func) noexcept -> std::future<void>
 {
     auto promise = std::make_shared<std::promise<void>>();
     auto future = promise->get_future();
-    
+
     std::thread([promise, work = std::move(func)]() {
         work();
         promise->set_value();
     }).detach();
-    
+
     return future;
 }
 } // namespace common::threading

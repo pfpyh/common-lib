@@ -38,28 +38,34 @@ using Future = std::shared_ptr<std::future<void>>;
 inline std::string appPath;
 inline std::string appName{"application"};
 
-[[maybe_unused]] static auto get_app_path() -> const std::string& { return appPath; }
-static auto get_app_name() -> const std::string& { return appName; }
+[[maybe_unused]] static auto get_app_path() -> const std::string&
+{
+    return appPath;
+}
+[[maybe_unused]] static auto get_app_name() -> const std::string&
+{
+    return appName;
+}
 
 class COMMON_LIB_API Application : public NonCopyable
 {
     SINGLE_INSTANCE_ONLY(Application)
 
-private :
+private:
     std::shared_ptr<threading::Thread> _t = threading::Thread::create();
     std::atomic<bool> _shutdown{false};
 
-public :
+public:
     Application() noexcept;
     virtual ~Application() noexcept;
 
-public :
+public:
     auto run() -> int32_t;
 
-private :
+private:
     auto signal_handler(int32_t signal) -> void;
 
-public :
+public:
     virtual auto bootup() -> Future = 0;
     virtual auto shutdown() -> Future = 0;
 };

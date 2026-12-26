@@ -44,10 +44,10 @@ namespace common::asio
  * The destructor is intentionally empty; socket cleanup is managed exclusively by
  * strand-posted tasks via disconnect().
  */
-class COMMON_LIB_API TcpTransport : public communication::EventTransport
-                                  , public std::enable_shared_from_this<TcpTransport>
+class COMMON_LIB_API TcpTransport : public communication::EventTransport,
+                                    public std::enable_shared_from_this<TcpTransport>
 {
-private :
+private:
     const communication::Connection _conn;
     const uint16_t _topic;
 
@@ -55,11 +55,10 @@ private :
     std::atomic<bool> _connected{false};
     ::asio::strand<::asio::io_context::executor_type> _strand;
 
-public :
+public:
     explicit TcpTransport(const communication::Connection& conn, uint16_t topic)
-        : _conn(conn)
-        , _topic(topic)
-        , _strand(::asio::make_strand(IOContext::get_instance()->get_context())) {}
+            : _conn(conn), _topic(topic), _strand(::asio::make_strand(IOContext::get_instance()->get_context()))
+    {}
 
     ~TcpTransport() {}
 
@@ -95,7 +94,7 @@ public :
      * @param onSubscribedHandler Called once the broker acknowledges the subscription (ACK).
      * @note Aborts in STRICT_MODE if socket already exists (already subscribed).
      */
-    auto subscribe(communication::onMessage onMessageHandler, 
-                   communication::onSubscribed onSubscribedHandler) -> void override;
+    auto subscribe(communication::onMessage onMessageHandler, communication::onSubscribed onSubscribedHandler)
+        -> void override;
 };
 } // common::asio

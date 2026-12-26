@@ -45,19 +45,18 @@ namespace common::threading
  * multiple worker threads. It uses a round-robin approach for task distribution and
  * employs work-stealing to balance load across threads.
  */
-class TaskExecutor final : public NonCopyable,
-                           public Factory<TaskExecutor>
+class TaskExecutor final : public NonCopyable, public Factory<TaskExecutor>
 {
     friend class Factory<TaskExecutor>;
 
-private :
+private:
     std::atomic<bool> _running{false};
     std::atomic<uint32_t> _index{0};
-    
+
     std::vector<std::tuple<std::future<void>, std::shared_ptr<Thread>>> _workers;
     std::vector<std::shared_ptr<WorkQueue>> _queues;
 
-private :
+private:
     /**
      * @brief Factory method to create a TaskExecutor instance
      * @param threadCount Number of worker threads to create
@@ -68,7 +67,7 @@ private :
         return std::shared_ptr<TaskExecutor>(new TaskExecutor(threadCount));
     }
 
-public :
+public:
     /**
      * @brief Constructor that initializes the thread pool with specified number of threads
      * @param threadCount Number of worker threads to create (will be adjusted to next power of 2)
@@ -85,30 +84,28 @@ public :
         _workers.reserve(adjustedThreadCount);
         _queues.reserve(adjustedThreadCount);
 
-        for(uint32_t i = 0; i < adjustedThreadCount; ++i)
-        {
+        for(uint32_t i = 0; i < adjustedThreadCount; ++i) {
             auto queue = std::make_shared<WorkQueue>();
             _queues.push_back(std::move(queue));
         }
 
-        for(uint32_t i = 0; i < adjustedThreadCount; ++i)
-        {
+        for(uint32_t i = 0; i < adjustedThreadCount; ++i) {
             auto worker = Thread::create();
             auto future = worker->start([index = i, this]() mutable {
-                while(_running.load())
-                {
+                while(_running.load()) {
                     auto task = _queues[index]->pop(_running);
-                    if (task) { task(); }
-                    
-                    if (_queues[index]->empty())
-                    {
-                        for (size_t i = 1; i < _queues.size(); ++i) 
-                        {
-                            if (!_running.load()) { break; }
+                    if(task) {
+                        task();
+                    }
+
+                    if(_queues[index]->empty()) {
+                        for(size_t i = 1; i < _queues.size(); ++i) {
+                            if(!_running.load()) {
+                                break;
+                            }
                             size_t targetIndex = (index + i) % _queues.size();
                             task = _queues[targetIndex]->try_steal();
-                            if (task) 
-                            {
+                            if(task) {
                                 task();
                                 break;
                             }
@@ -125,9 +122,12 @@ public :
      * 
      * Ensures all worker threads are properly stopped and joined before destruction.
      */
-    ~TaskExecutor() noexcept { stop(); }
+    ~TaskExecutor() noexcept
+    {
+        stop();
+    }
 
-public :    
+public:
     /**
      * @brief Submits a task for execution by the thread pool
      * @tparam ReturnType The return type of the task function
@@ -153,12 +153,13 @@ public :
      */
     auto stop() noexcept -> void
     {
-        if(!_running.load()) { return; }
+        if(!_running.load()) {
+            return;
+        }
 
         _running.store(false);
         const auto threadCount = _workers.size();
-        for(size_t i = 0; i < threadCount; ++i)
-        {
+        for(size_t i = 0; i < threadCount; ++i) {
             _queues[i]->finalize();
             std::get<0>(_workers[i]).wait();
         }

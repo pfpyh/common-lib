@@ -35,22 +35,17 @@ namespace detail
 {
 class SerialHandler
 {
-public :
+public:
     virtual ~SerialHandler() = default;
 
 #if defined(WINDOWS)
-public :
-    virtual auto Wrapper_CreateFile(LPCSTR lpFileName,
-                                    DWORD dwDesiredAccess,
-                                    DWORD dwShareMode,
-                                    LPSECURITY_ATTRIBUTES lpSecurityAttributes,
-                                    DWORD dwCreationDisposition,
-                                    DWORD dwFlagsAndAttributes,
-                                    HANDLE hTemplateFile) -> HANDLE
+public:
+    virtual auto Wrapper_CreateFile(LPCSTR lpFileName, DWORD dwDesiredAccess, DWORD dwShareMode,
+        LPSECURITY_ATTRIBUTES lpSecurityAttributes, DWORD dwCreationDisposition, DWORD dwFlagsAndAttributes,
+        HANDLE hTemplateFile) -> HANDLE
     {
-        return CreateFile(lpFileName, dwDesiredAccess, dwShareMode, 
-                          lpSecurityAttributes, dwCreationDisposition, 
-                          dwFlagsAndAttributes, hTemplateFile);
+        return CreateFile(lpFileName, dwDesiredAccess, dwShareMode, lpSecurityAttributes, dwCreationDisposition,
+            dwFlagsAndAttributes, hTemplateFile);
     }
 
     virtual auto Wrapper_CloseHandle(HANDLE hObject) -> void
@@ -58,24 +53,16 @@ public :
         CloseHandle(hObject);
     }
 
-    virtual auto Wrapper_ReadFile(HANDLE hFile,
-                                  LPVOID lpBuffer,
-                                  DWORD nNumberOfBytesToRead,
-                                  LPDWORD lpNumberOfBytesRead,
-                                  LPOVERLAPPED lpOverlapped) -> bool
+    virtual auto Wrapper_ReadFile(HANDLE hFile, LPVOID lpBuffer, DWORD nNumberOfBytesToRead,
+        LPDWORD lpNumberOfBytesRead, LPOVERLAPPED lpOverlapped) -> bool
     {
-        return ReadFile(hFile, lpBuffer, nNumberOfBytesToRead, 
-                        lpNumberOfBytesRead, lpOverlapped);
+        return ReadFile(hFile, lpBuffer, nNumberOfBytesToRead, lpNumberOfBytesRead, lpOverlapped);
     }
 
-    virtual auto Wrapper_WriteFile(HANDLE hFile,
-                                   LPCVOID lpBuffer,
-                                   DWORD nNumberOfBytesToWrite,
-                                   LPDWORD lpNumberOfBytesWritten,
-                                   LPOVERLAPPED lpOverlapped) -> bool
+    virtual auto Wrapper_WriteFile(HANDLE hFile, LPCVOID lpBuffer, DWORD nNumberOfBytesToWrite,
+        LPDWORD lpNumberOfBytesWritten, LPOVERLAPPED lpOverlapped) -> bool
     {
-        return WriteFile(hFile, lpBuffer, nNumberOfBytesToWrite, 
-                         lpNumberOfBytesWritten, lpOverlapped);
+        return WriteFile(hFile, lpBuffer, nNumberOfBytesToWrite, lpNumberOfBytesWritten, lpOverlapped);
     }
 
     virtual auto Wrapper_GetCommState(HANDLE hFile, LPDCB lpDCB) -> bool
@@ -88,23 +75,22 @@ public :
         return SetCommState(hFile, lpDCB);
     }
 
-    virtual auto Wrapper_SetCommTimeouts(HANDLE hFile,
-                                         LPCOMMTIMEOUTS lpCommTimeouts) -> bool
+    virtual auto Wrapper_SetCommTimeouts(HANDLE hFile, LPCOMMTIMEOUTS lpCommTimeouts) -> bool
     {
         return SetCommTimeouts(hFile, lpCommTimeouts);
     }
 #elif defined(LINUX)
-    virtual auto Wrapper_Open(const std::string& port, int32_t mode) -> int32_t 
+    virtual auto Wrapper_Open(const std::string& port, int32_t mode) -> int32_t
     {
         return ::open(port.c_str(), mode);
     }
 
-    virtual auto Wrapper_Close(int32_t fd) -> void 
-    { 
-        ::close(fd); 
+    virtual auto Wrapper_Close(int32_t fd) -> void
+    {
+        ::close(fd);
     }
 
-    virtual auto Wrapper_Read(int32_t fd, char* buffer, size_t size) -> ssize_t 
+    virtual auto Wrapper_Read(int32_t fd, char* buffer, size_t size) -> ssize_t
     {
         return ::read(fd, buffer, size);
     }
@@ -118,7 +104,7 @@ public :
 
 class UartImpl final : public Uart
 {
-private :
+private:
     const std::string _port;
     const Baudrate _baudrate;
     const uint8_t _mode;
@@ -132,19 +118,16 @@ private :
     int32_t _fd;
 #endif
 
-public :
-    explicit UartImpl(const std::string& port,
-                      const Baudrate baudrate,
-                      const uint8_t mode,
-                      std::unique_ptr<SerialHandler> handler) noexcept
-                : _port(port), _baudrate(baudrate), _mode(mode), _handler(std::move(handler)) {}
+public:
+    explicit UartImpl(const std::string& port, const Baudrate baudrate, const uint8_t mode,
+        std::unique_ptr<SerialHandler> handler) noexcept
+            : _port(port), _baudrate(baudrate), _mode(mode), _handler(std::move(handler))
+    {}
 
     ~UartImpl()
     {
-        if constexpr (STRICT_MODE_ENABLED)
-        {
-            if(_isOpen)
-            {
+        if constexpr(STRICT_MODE_ENABLED) {
+            if(_isOpen) {
                 _ERROR_("Serial is not closed");
                 std::fprintf(stderr, "Serial is not closed\n");
                 std::abort();
@@ -152,42 +135,41 @@ public :
         }
     }
 
-public :
+public:
     auto open() -> bool override
     {
-        if(_isOpen)
-        {
-            if constexpr (STRICT_MODE_ENABLED)
-            {
+        if(_isOpen) {
+            if constexpr(STRICT_MODE_ENABLED) {
                 _ERROR_("Serial double open is not allow");
                 std::fprintf(stderr, "Serial double open is not allow\n");
                 std::abort();
             }
-            else
-            {
+            else {
                 _ERROR_("Already opened : %s", _port.c_str());
                 return false;
             }
         }
 
-    #if defined(WINDOWS)
+#if defined(WINDOWS)
         int32_t generic = 0;
-        if ((_mode & SERIAL_READ) == SERIAL_READ) { generic |= GENERIC_READ; }
-        if ((_mode & SERIAL_WRITE) == SERIAL_WRITE) { generic |= GENERIC_WRITE;}
+        if((_mode & SERIAL_READ) == SERIAL_READ) {
+            generic |= GENERIC_READ;
+        }
+        if((_mode & SERIAL_WRITE) == SERIAL_WRITE) {
+            generic |= GENERIC_WRITE;
+        }
 
         _handle = _handler->Wrapper_CreateFile(_port.c_str(), generic, 0, nullptr, OPEN_EXISTING, 0, nullptr);
-        if (_handle == INVALID_HANDLE_VALUE)
-        {
+        if(_handle == INVALID_HANDLE_VALUE) {
             _ERROR_("Failed to serial open : %s", _port.c_str());
             return _isOpen;
         }
 
         DCB dcbSerialParams = {0};
         dcbSerialParams.DCBlength = sizeof(dcbSerialParams);
-        if (!_handler->Wrapper_GetCommState(_handle, &dcbSerialParams)) 
-        {
+        if(!_handler->Wrapper_GetCommState(_handle, &dcbSerialParams)) {
             _ERROR_("Failed to get current serial parameters : %s", _port.c_str());
-            _handler->Wrapper_CloseHandle(_handle); 
+            _handler->Wrapper_CloseHandle(_handle);
             return _isOpen;
         }
 
@@ -198,10 +180,9 @@ public :
         dcbSerialParams.StopBits = ONESTOPBIT;
         dcbSerialParams.Parity = NOPARITY;
 
-        if (!_handler->Wrapper_SetCommState(_handle, &dcbSerialParams)) 
-        {
+        if(!_handler->Wrapper_SetCommState(_handle, &dcbSerialParams)) {
             _ERROR_("Failed to set serial parameters : %s", _port.c_str());
-            _handler->Wrapper_CloseHandle(_handle); 
+            _handler->Wrapper_CloseHandle(_handle);
             return _isOpen;
         }
 
@@ -212,32 +193,30 @@ public :
         timeouts.WriteTotalTimeoutConstant = 50;
         timeouts.WriteTotalTimeoutMultiplier = 10;
 
-        if (!_handler->Wrapper_SetCommTimeouts(_handle, &timeouts)) 
-        {
+        if(!_handler->Wrapper_SetCommTimeouts(_handle, &timeouts)) {
             _ERROR_("Failed to set timeouts : %s", _port.c_str());
-            _handler->Wrapper_CloseHandle(_handle); 
+            _handler->Wrapper_CloseHandle(_handle);
             return _isOpen;
         }
 
         _isOpen = true;
         return _isOpen;
-    #elif defined(LINUX)
+#elif defined(LINUX)
         uint16_t modeValue = 0;
-        if ((_mode & SERIAL_READ) == SERIAL_READ && (_mode & SERIAL_WRITE) != SERIAL_WRITE) 
-        { 
-            modeValue |= O_RDONLY; 
+        if((_mode & SERIAL_READ) == SERIAL_READ && (_mode & SERIAL_WRITE) != SERIAL_WRITE) {
+            modeValue |= O_RDONLY;
         }
-        else if ((_mode & SERIAL_READ) != SERIAL_READ && (_mode & SERIAL_WRITE) == SERIAL_WRITE) 
-        { 
+        else if((_mode & SERIAL_READ) != SERIAL_READ && (_mode & SERIAL_WRITE) == SERIAL_WRITE) {
             modeValue |= O_WRONLY;
         }
-        else
-        { 
+        else {
             modeValue |= O_RDWR;
         }
 
         _fd = _handler->Wrapper_Open(_port.c_str(), modeValue | O_NOCTTY | O_NDELAY);
-        if(_fd == -1) { return _isOpen; }
+        if(_fd == -1) {
+            return _isOpen;
+        }
 
         struct termios options;
         tcgetattr(_fd, &options);
@@ -253,68 +232,69 @@ public :
 
         _isOpen = true;
         return _isOpen;
-    #endif
+#endif
     }
 
     auto close() -> void override
     {
-        if(_isOpen) 
-        { 
-    #if defined(WINDOWS)
-            _handler->Wrapper_CloseHandle(_handle); 
-    #elif defined(LINUX)
-            _handler->Wrapper_Close(_fd); 
-    #endif
+        if(_isOpen) {
+#if defined(WINDOWS)
+            _handler->Wrapper_CloseHandle(_handle);
+#elif defined(LINUX)
+            _handler->Wrapper_Close(_fd);
+#endif
             _isOpen = false;
         }
     }
 
     auto read(char* buffer, size_t size) noexcept -> bool override
     {
-        if constexpr (STRICT_MODE_ENABLED)
-        {
-            if(!_isOpen)
-            {
+        if constexpr(STRICT_MODE_ENABLED) {
+            if(!_isOpen) {
                 _ERROR_("Serial is not opened");
                 std::fprintf(stderr, "Serial is not opened\n");
                 std::abort();
             }
         }
 
-    #if defined(WINDOWS)
+#if defined(WINDOWS)
         char ch;
         DWORD bytesRead;
         size_t readSize = 0;
-        while(true)
-        {
-            if (!_handler->Wrapper_ReadFile(_handle, &ch, 1, &bytesRead, nullptr)) { break; }
-            if (bytesRead == 0) { break; } // timeout: no data
+        while(true) {
+            if(!_handler->Wrapper_ReadFile(_handle, &ch, 1, &bytesRead, nullptr)) {
+                break;
+            }
+            if(bytesRead == 0) {
+                break;
+            } // timeout: no data
             {
-                if(readSize < size) { buffer[readSize++] = ch; }
-                else { break; } // buffer is full
+                if(readSize < size) {
+                    buffer[readSize++] = ch;
+                }
+                else {
+                    break;
+                } // buffer is full
             }
         }
         return (readSize > 0);
-    #elif defined(LINUX)
+#elif defined(LINUX)
         int32_t readSize = _handler->Wrapper_Read(_fd, buffer, size);
         return (readSize > 0);
-    #endif
+#endif
     }
 
     auto readline(EscapeSequence::type escapeSequence) noexcept -> std::string override
     {
-        static std::array<std::string, EscapeSequence::MAX> EndOfLine{ 
+        static std::array<std::string, EscapeSequence::MAX> EndOfLine{
             std::string(1, '\0'),
             std::string(1, '\n'),
             std::string("\r\n"),
         };
-        static_assert(EndOfLine.size() == EscapeSequence::MAX, 
-                    "Size of EndOfLine should be fulfilled");
+        static_assert(EndOfLine.size() == EscapeSequence::MAX, "Size of EndOfLine should be fulfilled");
 
-        if constexpr (STRICT_MODE_ENABLED)
-        {
-            if(!_isOpen)
-            {
+        if constexpr(STRICT_MODE_ENABLED) {
+            if(!_isOpen) {
                 _ERROR_("Serial is not opened");
                 std::fprintf(stderr, "Serial is not opened\n");
                 std::abort();
@@ -323,101 +303,113 @@ public :
 
         const std::string& end = EndOfLine[static_cast<size_t>(escapeSequence)];
         std::string line;
-    #if defined(WINDOWS)
+#if defined(WINDOWS)
         char ch;
         size_t endIdx = 0;
 
         DWORD bytesRead;
-        while (true) 
-        {
-            if (!_handler->Wrapper_ReadFile(_handle, &ch, 1, &bytesRead, nullptr)) { break; }
-            if (bytesRead == 0) { break; } // timeout: no data
+        while(true) {
+            if(!_handler->Wrapper_ReadFile(_handle, &ch, 1, &bytesRead, nullptr)) {
+                break;
+            }
+            if(bytesRead == 0) {
+                break;
+            } // timeout: no data
             {
-                if(endIdx < end.length() && ch == end[endIdx])
-                {
+                if(endIdx < end.length() && ch == end[endIdx]) {
                     ++endIdx;
                     line += ch;
-                    if(endIdx == end.length()) { break; }
+                    if(endIdx == end.length()) {
+                        break;
+                    }
                 }
-                else
-                {
-                    if(endIdx > 0)
-                    {
-                        for(size_t i = 0; i < endIdx; ++i) { line += end[i]; }
+                else {
+                    if(endIdx > 0) {
+                        for(size_t i = 0; i < endIdx; ++i) {
+                            line += end[i];
+                        }
                         endIdx = 0;
 
-                        if(ch == end[0]) { endIdx = 1; }
-                        else { line += ch; }
+                        if(ch == end[0]) {
+                            endIdx = 1;
+                        }
+                        else {
+                            line += ch;
+                        }
                     }
-                    else { line += ch; }
+                    else {
+                        line += ch;
+                    }
                 }
             }
         }
-    #elif defined(LINUX)
+#elif defined(LINUX)
         char buffer[256];
         size_t endIdx = 0;
 
-        while (true) 
-        {
+        while(true) {
             const int32_t readSize = _handler->Wrapper_Read(_fd, buffer, sizeof(buffer) - 1);
-            if (readSize > 0) 
-            {
-                for (int32_t i = 0; i < readSize; ++i) 
-                {
+            if(readSize > 0) {
+                for(int32_t i = 0; i < readSize; ++i) {
                     char ch = buffer[i];
-                    if (endIdx < end.length() && ch == end[endIdx]) 
-                    {
+                    if(endIdx < end.length() && ch == end[endIdx]) {
                         ++endIdx;
                         line += ch;
-                        if (endIdx == end.length()) { return line; }
-                    } 
-                    else 
-                    {
-                        if (endIdx > 0) 
-                        {
-                            for (size_t j = 0; j < endIdx; ++j) { line += end[j]; }
+                        if(endIdx == end.length()) {
+                            return line;
+                        }
+                    }
+                    else {
+                        if(endIdx > 0) {
+                            for(size_t j = 0; j < endIdx; ++j) {
+                                line += end[j];
+                            }
                             endIdx = 0;
 
-                            if (ch == end[0]) { endIdx = 1; } 
-                            else { line += ch; }
-                        } 
-                        else { line += ch; }
+                            if(ch == end[0]) {
+                                endIdx = 1;
+                            }
+                            else {
+                                line += ch;
+                            }
+                        }
+                        else {
+                            line += ch;
+                        }
                     }
                 }
-            } 
-            else { break; }
+            }
+            else {
+                break;
+            }
         }
-    #endif
+#endif
         return line;
     }
 
     auto write(const char* buffer, size_t size) noexcept -> bool override
     {
-        if constexpr (STRICT_MODE_ENABLED)
-        {
-            if(!_isOpen)
-            {
+        if constexpr(STRICT_MODE_ENABLED) {
+            if(!_isOpen) {
                 _ERROR_("Serial is not opened");
                 std::fprintf(stderr, "Serial is not opened\n");
                 std::abort();
             }
         }
 
-    #if defined(WINDOWS)
+#if defined(WINDOWS)
         [[maybe_unused]] DWORD bytesWritten;
-        return _handler->Wrapper_WriteFile(_handle, buffer, size, &bytesWritten, NULL);
-    #elif defined(LINUX)
+        return _handler->Wrapper_WriteFile(_handle, buffer, static_cast<DWORD>(size), &bytesWritten, NULL);
+#elif defined(LINUX)
         return _handler->Wrapper_Write(_fd, buffer, size);
-    #endif
+#endif
     }
 };
 } // namespace detail
 
-auto Uart::__create(const std::string& port,
-                    const Baudrate baudrate,
-                    const uint8_t mode) noexcept -> std::shared_ptr<Uart>
+auto Uart::__create(const std::string& port, const Baudrate baudrate, const uint8_t mode) noexcept
+    -> std::shared_ptr<Uart>
 {
-    return std::make_shared<detail::UartImpl>(port, baudrate, mode, 
-                                              std::make_unique<detail::SerialHandler>());
+    return std::make_shared<detail::UartImpl>(port, baudrate, mode, std::make_unique<detail::SerialHandler>());
 }
 } // namespace common::communication

@@ -30,8 +30,8 @@ SOFTWARE.
 #include <memory>
 
 #if defined(WINDOWS)
-#include <typeindex>
-#include <functional>
+    #include <typeindex>
+    #include <functional>
 #endif
 
 namespace common
@@ -42,7 +42,7 @@ namespace detail
 // Declared before the templates below, which call get() on it.
 class COMMON_LIB_API SingletonRegistry
 {
-public :
+public:
     static auto get(std::type_index type, std::function<std::shared_ptr<void>()> factory) -> std::shared_ptr<void>;
 };
 } // namespace detail
@@ -79,17 +79,17 @@ public :
  * };
  * @endcode
  */
-template<typename Derived>
+template <typename Derived>
 class Singleton : public NonCopyable
 {
     friend Derived;
 
 #if !defined(WINDOWS)
-private :
+private:
     inline static std::shared_ptr<Derived> _instance = std::make_shared<Derived>();
 #endif
-    
-public :
+
+public:
     /**
      * @brief Gets the Singleton instance.
      * 
@@ -99,17 +99,14 @@ public :
     {
 #if defined(WINDOWS)
         auto instance = detail::SingletonRegistry::get(
-            typeid(Derived), []() -> std::shared_ptr<void> {
-                return std::make_shared<Derived>();
-            }
-        );
+            typeid(Derived), []() -> std::shared_ptr<void> { return std::make_shared<Derived>(); });
         return std::static_pointer_cast<Derived>(instance);
 #else
         return _instance;
 #endif
     }
 
-private :
+private:
     /**
      * @brief Private constructor to prevent instantiation.
      */
@@ -154,12 +151,12 @@ private :
  * };
  * @endcode
  */
-template<typename Derived>
+template <typename Derived>
 class LazySingleton : public NonCopyable
 {
     friend Derived;
-    
-public :
+
+public:
     /**
      * @brief Gets the Singleton instance.
      * 
@@ -169,10 +166,7 @@ public :
     {
 #if defined(WINDOWS)
         auto instance = detail::SingletonRegistry::get(
-            typeid(Derived), []() -> std::shared_ptr<void> {
-                return std::make_shared<Derived>();
-            }
-        );
+            typeid(Derived), []() -> std::shared_ptr<void> { return std::make_shared<Derived>(); });
         return std::static_pointer_cast<Derived>(instance);
 #else
         // Meyers singleton: function-local static initialization is
@@ -182,7 +176,7 @@ public :
 #endif
     }
 
-private :
+private:
     /**
      * @brief Private constructor to prevent instantiation.
      */

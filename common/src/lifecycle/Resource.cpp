@@ -42,18 +42,20 @@ auto ResourceManager::release(base::BaseResource* resource) noexcept -> void
 auto ResourceManager::audit() -> void
 {
     std::lock_guard<std::mutex> scopedLock(_lock);
-    if(!_resources.empty())
-    {
+    if(!_resources.empty()) {
         throw BadHandlingException("unreleases resource");
     }
 }
 
 template <>
-Resource<threading::Thread>::~Resource() { release(); }
+Resource<threading::Thread>::~Resource()
+{
+    release();
+}
 
 template <>
 auto Resource<threading::Thread>::track(std::shared_ptr<threading::Thread> t) noexcept -> void
-{ 
+{
     _resource = t;
     ResourceManager::get_instance()->track(this);
 }

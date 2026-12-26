@@ -31,12 +31,9 @@ namespace common::math
 {
 
 Euler::Euler() {};
-Euler::Euler(const double roll, const double pitch, const double yaw) 
-    : _roll(roll), _pitch(pitch), _yaw(yaw) {};
-Euler::Euler(const Euler& e) 
-    : _roll(e._roll), _pitch(e._pitch), _yaw(e._yaw) {};
-Euler::Euler(Euler&& e) noexcept
-    : _roll(std::move(e._roll)), _pitch(std::move(e._pitch)), _yaw(std::move(e._yaw)) {};
+Euler::Euler(const double roll, const double pitch, const double yaw) : _roll(roll), _pitch(pitch), _yaw(yaw) {};
+Euler::Euler(const Euler& e) : _roll(e._roll), _pitch(e._pitch), _yaw(e._yaw) {};
+Euler::Euler(Euler&& e) noexcept : _roll(std::move(e._roll)), _pitch(std::move(e._pitch)), _yaw(std::move(e._yaw)) {};
 
 auto Euler::to_quaternion() noexcept -> Quaternion
 {
@@ -73,14 +70,12 @@ auto Euler::to_matrix() -> Matrix<double>
 
 auto Euler::from_matrix(const Matrix<double>& m) -> Euler
 {
-    if (m._col != 1 || m._row != 3)
+    if(m._col != 1 || m._row != 3)
         throw std::out_of_range("Matrix size not matched.");
     return Euler(m[0][0], m[1][0], m[2][0]);
 };
 
-auto Euler::from_acc(const double x,
-                     const double y,
-                     [[maybe_unused]] const double z) noexcept -> Euler
+auto Euler::from_acc(const double x, const double y, [[maybe_unused]] const double z) noexcept -> Euler
 {
     Euler e;
     e._pitch = std::asin(x / 9.8);
@@ -89,8 +84,7 @@ auto Euler::from_acc(const double x,
     return e;
 };
 
-auto Euler::from_acc(const double x,
-                     const double y) noexcept -> Euler
+auto Euler::from_acc(const double x, const double y) noexcept -> Euler
 {
     return from_acc(x, y, 0.0);
 };
@@ -99,7 +93,7 @@ Quaternion::Quaternion() {};
 Quaternion::Quaternion(const double w, const double x, const double y, const double z) : _w(w), _x(x), _y(y), _z(z) {};
 Quaternion::Quaternion(const Quaternion& q) : _w(q._w), _x(q._x), _y(q._y), _z(q._z) {};
 Quaternion::Quaternion(Quaternion&& q) noexcept
-    : _w(std::move(q._w)), _x(std::move(q._x)), _y(std::move(q._y)), _z(std::move(q._z)) {};
+        : _w(std::move(q._w)), _x(std::move(q._x)), _y(std::move(q._y)), _z(std::move(q._z)) {};
 
 auto Quaternion::to_euler() noexcept -> Euler
 {
@@ -159,7 +153,7 @@ auto Quaternion::to_matrix() -> Matrix<double>
 
 auto Quaternion::from_matrix(const Matrix<double>& m) -> Quaternion
 {
-    if (m._col != 1 || m._row != 4)
+    if(m._col != 1 || m._row != 4)
         throw std::out_of_range("Matrix size not matched.");
     return Quaternion(m[0][0], m[1][0], m[2][0], m[3][0]);
 };

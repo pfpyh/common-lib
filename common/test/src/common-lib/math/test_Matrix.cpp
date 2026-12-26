@@ -14,7 +14,10 @@ using math::Quaternion;
 TEST(Matrix, assignment_chaining)
 {
     Matrix<double> a(2, 2);
-    a[0][0] = 1; a[0][1] = 2; a[1][0] = 3; a[1][1] = 4;
+    a[0][0] = 1;
+    a[0][1] = 2;
+    a[1][0] = 3;
+    a[1][1] = 4;
     Matrix<double> b(2, 2);
     Matrix<double> c(2, 2);
     c = b = a;
@@ -36,7 +39,8 @@ TEST(Matrix, construct_from_array)
 TEST(Matrix, move_transfers_ownership)
 {
     Matrix<double> a(2, 2);
-    a[0][0] = 5; a[1][1] = 6;
+    a[0][0] = 5;
+    a[1][1] = 6;
     Matrix<double> b(std::move(a));
     EXPECT_DOUBLE_EQ(b[0][0], 5);
     EXPECT_DOUBLE_EQ(b[1][1], 6);
@@ -46,8 +50,8 @@ TEST(Matrix, move_transfers_ownership)
 TEST(Matrix, scalar_multiply_non_square)
 {
     Matrix<double> m(2, 3);
-    for (int r = 0; r < 2; ++r)
-        for (int c = 0; c < 3; ++c)
+    for(int r = 0; r < 2; ++r)
+        for(int c = 0; c < 3; ++c)
             m[r][c] = r * 3 + c + 1;
     auto lhs = m * 2.0;
     auto rhs = 2.0 * m;
@@ -64,7 +68,10 @@ TEST(Matrix, inverse_determinant_one)
 {
     // det == 1 but not identity: [[2,1],[1,1]], inverse is [[1,-1],[-1,2]]
     Matrix<double> m(2, 2);
-    m[0][0] = 2; m[0][1] = 1; m[1][0] = 1; m[1][1] = 1;
+    m[0][0] = 2;
+    m[0][1] = 1;
+    m[1][0] = 1;
+    m[1][1] = 1;
     auto inv = m.inverse();
     EXPECT_DOUBLE_EQ(inv[0][0], 1);
     EXPECT_DOUBLE_EQ(inv[0][1], -1);
@@ -75,7 +82,10 @@ TEST(Matrix, inverse_determinant_one)
 TEST(Matrix, assign_into_moved_from)
 {
     Matrix<double> a(2, 2);
-    a[0][0] = 1; a[0][1] = 2; a[1][0] = 3; a[1][1] = 4;
+    a[0][0] = 1;
+    a[0][1] = 2;
+    a[1][0] = 3;
+    a[1][1] = 4;
     Matrix<double> b(std::move(a));
     a = b;
     EXPECT_DOUBLE_EQ(a[0][0], 1);

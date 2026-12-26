@@ -36,7 +36,7 @@ namespace common
 template <typename... Args>
 class BaseObserver
 {
-public :
+public:
     virtual ~BaseObserver() = default;
     virtual auto onEvent(Args... args) -> void = 0;
 };
@@ -53,12 +53,11 @@ public :
  * @tparam Args The types of arguments to be passed to the onEvent function.
  */
 template <typename Derived, typename... Args>
-class Observer : public BaseObserver<Args...> 
-               , public Factory<Derived>
+class Observer : public BaseObserver<Args...>, public Factory<Derived>
 {
     friend class Factory<Derived>;
 
-private :
+private:
     /**
      * @brief Creates an object of the derived type using the provided arguments.
      *
@@ -74,7 +73,7 @@ private :
         return std::shared_ptr<Derived>(new Derived(std::forward<ConstructTypes>(types)...));
     }
 
-public :
+public:
     /**
      * @brief This function is a pure virtual function that must be implemented in a derived class.
      *
@@ -98,7 +97,7 @@ public :
 template <typename... Args>
 class Subject
 {
-private :
+private:
     /**
      * @brief The list of registered observers.
      *
@@ -108,7 +107,7 @@ private :
      */
     std::vector<std::shared_ptr<BaseObserver<Args...>>> _observers;
 
-public :
+public:
     /**
      * @brief Registers an observer to receive events.
      *
@@ -135,9 +134,7 @@ public :
     {
         _observers.erase(
             std::remove_if(_observers.begin(), _observers.end(),
-                           [&observer](const std::shared_ptr<BaseObserver<Args...>>& obs) {
-                               return obs.get() == &observer;
-                           }),
+                [&observer](const std::shared_ptr<BaseObserver<Args...>>& obs) { return obs.get() == &observer; }),
             _observers.end());
     }
 
@@ -153,9 +150,8 @@ public :
     {
         _observers.erase(
             std::remove_if(_observers.begin(), _observers.end(),
-                           [&observer](const std::shared_ptr<BaseObserver<Args...>>& obs) {
-                               return obs == observer;
-                           }), _observers.end());
+                [&observer](const std::shared_ptr<BaseObserver<Args...>>& obs) { return obs == observer; }),
+            _observers.end());
     }
 
     /**
@@ -168,7 +164,9 @@ public :
      */
     auto notify(Args... args) -> void
     {
-        for(auto observer : _observers) { observer->onEvent(args...); }
+        for(auto observer : _observers) {
+            observer->onEvent(args...);
+        }
     }
 };
 };

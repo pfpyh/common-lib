@@ -23,9 +23,9 @@ SOFTWARE.
 **********************************************************************/
 
 #if defined(WINDOWS)
-#include "common/Singleton.hpp"
+    #include "common/Singleton.hpp"
 
-#include <mutex>
+    #include <mutex>
 
 namespace common::detail
 {
@@ -35,8 +35,8 @@ struct RegistryEntry
     std::shared_ptr<void> instance;
 };
 
-auto SingletonRegistry::get(std::type_index type,
-                            std::function<std::shared_ptr<void>()> factory) -> std::shared_ptr<void>
+auto SingletonRegistry::get(std::type_index type, std::function<std::shared_ptr<void>()> factory)
+    -> std::shared_ptr<void>
 {
     static std::mutex registry_mutex;
     static std::unordered_map<std::type_index, std::shared_ptr<RegistryEntry>> registry;
@@ -45,17 +45,16 @@ auto SingletonRegistry::get(std::type_index type,
     {
         std::lock_guard<std::mutex> lock(registry_mutex);
         auto it = registry.find(type);
-        if(it == registry.end())
-        {
+        if(it == registry.end()) {
             entry = std::make_shared<RegistryEntry>();
             registry[type] = entry;
         }
-        else { entry = it->second; }
+        else {
+            entry = it->second;
+        }
     }
 
-    std::call_once(entry->flag, [&]() {
-        entry->instance = factory();
-    });
+    std::call_once(entry->flag, [&]() { entry->instance = factory(); });
 
     return entry->instance;
 }

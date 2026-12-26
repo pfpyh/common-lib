@@ -36,7 +36,8 @@ namespace common::communication::detail::test
 class MockSerialHandler : public SerialHandler
 {
 public:
-    MOCK_METHOD(HANDLE, Wrapper_CreateFile, (LPCSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE), (override));
+    MOCK_METHOD(
+        HANDLE, Wrapper_CreateFile, (LPCSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE), (override));
     MOCK_METHOD(void, Wrapper_CloseHandle, (HANDLE), (override));
     MOCK_METHOD(bool, Wrapper_ReadFile, (HANDLE, LPVOID, DWORD, LPDWORD, LPOVERLAPPED), (override));
     MOCK_METHOD(bool, Wrapper_WriteFile, (HANDLE, LPCVOID, DWORD, LPDWORD, LPOVERLAPPED), (override));
@@ -69,7 +70,8 @@ TEST(test_Uart, open_success)
 
     // when
 #if defined(WINDOWS)
-    EXPECT_CALL(*mockHandler, Wrapper_CreateFile(_, _, _, _, _, _, _)).WillOnce(Return(reinterpret_cast<HANDLE>(static_cast<uintptr_t>(1))));
+    EXPECT_CALL(*mockHandler, Wrapper_CreateFile(_, _, _, _, _, _, _))
+        .WillOnce(Return(reinterpret_cast<HANDLE>(static_cast<uintptr_t>(1))));
     EXPECT_CALL(*mockHandler, Wrapper_GetCommState(_, _)).WillOnce(Return(true));
     EXPECT_CALL(*mockHandler, Wrapper_SetCommState(_, _)).WillOnce(Return(true));
     EXPECT_CALL(*mockHandler, Wrapper_SetCommTimeouts(_, _)).WillOnce(Return(true));
@@ -78,10 +80,7 @@ TEST(test_Uart, open_success)
     EXPECT_CALL(*mockHandler, Wrapper_Open(_, _)).WillOnce(Return(20));
 #endif
 
-    UartImpl serial(TEST_SERIAL_PATH, 
-                    Baudrate::_9600, 
-                    SERIAL_READ | SERIAL_WRITE,
-                    std::move(mockHandler));
+    UartImpl serial(TEST_SERIAL_PATH, Baudrate::_9600, SERIAL_READ | SERIAL_WRITE, std::move(mockHandler));
     const auto isOpen = serial.open();
     serial.close();
 
@@ -98,7 +97,8 @@ TEST(test_Uart, open_success_without_close)
 
     // when
 #if defined(WINDOWS)
-    EXPECT_CALL(*mockHandler, Wrapper_CreateFile(_, _, _, _, _, _, _)).WillOnce(Return(reinterpret_cast<HANDLE>(static_cast<uintptr_t>(1))));
+    EXPECT_CALL(*mockHandler, Wrapper_CreateFile(_, _, _, _, _, _, _))
+        .WillOnce(Return(reinterpret_cast<HANDLE>(static_cast<uintptr_t>(1))));
     EXPECT_CALL(*mockHandler, Wrapper_GetCommState(_, _)).WillOnce(Return(true));
     EXPECT_CALL(*mockHandler, Wrapper_SetCommState(_, _)).WillOnce(Return(true));
     EXPECT_CALL(*mockHandler, Wrapper_SetCommTimeouts(_, _)).WillOnce(Return(true));
@@ -107,10 +107,7 @@ TEST(test_Uart, open_success_without_close)
     EXPECT_CALL(*mockHandler, Wrapper_Open(_, _)).WillOnce(Return(20));
 #endif
 
-    auto* serial = new UartImpl(TEST_SERIAL_PATH, 
-                                Baudrate::_9600, 
-                                SERIAL_READ | SERIAL_WRITE,
-                                std::move(mockHandler));
+    auto* serial = new UartImpl(TEST_SERIAL_PATH, Baudrate::_9600, SERIAL_READ | SERIAL_WRITE, std::move(mockHandler));
     const auto isOpen = serial->open();
 
     // then
@@ -131,7 +128,8 @@ TEST(test_Uart, open_double)
 
     // when & then
 #if defined(WINDOWS)
-    EXPECT_CALL(*mockHandler, Wrapper_CreateFile(_, _, _, _, _, _, _)).WillOnce(Return(reinterpret_cast<HANDLE>(static_cast<uintptr_t>(1))));
+    EXPECT_CALL(*mockHandler, Wrapper_CreateFile(_, _, _, _, _, _, _))
+        .WillOnce(Return(reinterpret_cast<HANDLE>(static_cast<uintptr_t>(1))));
     EXPECT_CALL(*mockHandler, Wrapper_GetCommState(_, _)).WillOnce(Return(true));
     EXPECT_CALL(*mockHandler, Wrapper_SetCommState(_, _)).WillOnce(Return(true));
     EXPECT_CALL(*mockHandler, Wrapper_SetCommTimeouts(_, _)).WillOnce(Return(true));
@@ -140,10 +138,7 @@ TEST(test_Uart, open_double)
     EXPECT_CALL(*mockHandler, Wrapper_Open(_, _)).WillOnce(Return(20));
 #endif
 
-    auto* serial = new UartImpl(TEST_SERIAL_PATH, 
-                                Baudrate::_9600, 
-                                SERIAL_READ | SERIAL_WRITE, 
-                                std::move(mockHandler));
+    auto* serial = new UartImpl(TEST_SERIAL_PATH, Baudrate::_9600, SERIAL_READ | SERIAL_WRITE, std::move(mockHandler));
     const auto isOpen = serial->open();
     ASSERT_TRUE(isOpen);
     _INFO_("STRICT_MODE_ENABLED=%d", STRICT_MODE_ENABLED);
@@ -168,37 +163,33 @@ TEST(test_Uart, read_success)
 
     // when
 #if defined(WINDOWS)
-    EXPECT_CALL(*mockHandler, Wrapper_CreateFile(_, _, _, _, _, _, _)).WillOnce(Return(reinterpret_cast<HANDLE>(static_cast<uintptr_t>(1))));
+    EXPECT_CALL(*mockHandler, Wrapper_CreateFile(_, _, _, _, _, _, _))
+        .WillOnce(Return(reinterpret_cast<HANDLE>(static_cast<uintptr_t>(1))));
     EXPECT_CALL(*mockHandler, Wrapper_GetCommState(_, _)).WillOnce(Return(true));
     EXPECT_CALL(*mockHandler, Wrapper_SetCommState(_, _)).WillOnce(Return(true));
     EXPECT_CALL(*mockHandler, Wrapper_SetCommTimeouts(_, _)).WillOnce(Return(true));
     EXPECT_CALL(*mockHandler, Wrapper_CloseHandle(_)).Times(1);
-    EXPECT_CALL(*mockHandler, Wrapper_ReadFile(::testing::_,
-                                               ::testing::_,
-                                               ::testing::_,
-                                               ::testing::_,
-                                               ::testing::_))
-        .WillRepeatedly([&input](HANDLE hFile,
-                                 LPVOID lpBuffer,
-                                 DWORD nNumberOfBytesToWrite,
-                                 LPDWORD lpNumberOfBytesWritten,
-                                 LPOVERLAPPED lpOverlapped) -> bool {
-            static size_t index = 0;
-            if(index == 4) { *lpNumberOfBytesWritten = 0; return true; } // timeout: success with no data
-            *reinterpret_cast<char*>(lpBuffer) = input[index++];
-            *lpNumberOfBytesWritten = 1;
-            return true;
-    });
+    EXPECT_CALL(*mockHandler, Wrapper_ReadFile(::testing::_, ::testing::_, ::testing::_, ::testing::_, ::testing::_))
+        .WillRepeatedly(
+            [&input]([[maybe_unused]] HANDLE hFile, LPVOID lpBuffer, [[maybe_unused]] DWORD nNumberOfBytesToWrite,
+                LPDWORD lpNumberOfBytesWritten, [[maybe_unused]] LPOVERLAPPED lpOverlapped) -> bool {
+                static size_t index = 0;
+                if(index == 4) {
+                    *lpNumberOfBytesWritten = 0;
+                    return true;
+                } // timeout: success with no data
+                *reinterpret_cast<char*>(lpBuffer) = input[index++];
+                *lpNumberOfBytesWritten = 1;
+                return true;
+            });
 #elif defined(LINUX)
     EXPECT_CALL(*mockHandler, Wrapper_Open(_, _)).WillOnce(Return(20));
     EXPECT_CALL(*mockHandler, Wrapper_Read(_, _, _))
-        .WillRepeatedly([&input]([[maybe_unused]] int32_t fd, 
-                                 char* buffer, 
-                                 [[maybe_unused]] size_t size) -> ssize_t {
+        .WillRepeatedly([&input]([[maybe_unused]] int32_t fd, char* buffer, [[maybe_unused]] size_t size) -> ssize_t {
             ssize_t readSize = 0;
-            for(size_t i = 0; i < size; ++i)
-            {
-                if(i > input.size()) break;
+            for(size_t i = 0; i < size; ++i) {
+                if(i > input.size())
+                    break;
 
                 buffer[i] = input[i];
                 ++readSize;
@@ -207,19 +198,17 @@ TEST(test_Uart, read_success)
         });
 #endif
 
-    UartImpl serial(TEST_SERIAL_PATH, 
-                    Baudrate::_9600, 
-                    SERIAL_READ, 
-                    std::move(mockHandler));
-    char buffer[4] = {0, };
+    UartImpl serial(TEST_SERIAL_PATH, Baudrate::_9600, SERIAL_READ, std::move(mockHandler));
+    char buffer[4] = {
+        0,
+    };
     serial.open();
     auto success = serial.read(buffer, 4);
     serial.close();
 
     // then
     ASSERT_TRUE(success);
-    for(uint8_t i = 0; i < 4; ++i)
-    {
+    for(uint8_t i = 0; i < 4; ++i) {
         ASSERT_EQ(buffer[i], input.at(i));
     }
 }
@@ -233,12 +222,11 @@ TEST(test_Uart, read_without_open)
     auto mockHandler = std::make_unique<MockSerialHandler>();
     testing::Mock::AllowLeak(mockHandler.get());
 
-    // when 
-    UartImpl serial(TEST_SERIAL_PATH, 
-                    Baudrate::_9600, 
-                    SERIAL_READ, 
-                    std::move(mockHandler));
-    char buffer[4] = {0, };
+    // when
+    UartImpl serial(TEST_SERIAL_PATH, Baudrate::_9600, SERIAL_READ, std::move(mockHandler));
+    char buffer[4] = {
+        0,
+    };
 
     // then
     ASSERT_DEATH({ serial.read(buffer, 4); }, "Serial is not opened");
@@ -257,44 +245,40 @@ TEST(test_Uart, readline_success)
 
     // when
 #if defined(WINDOWS)
-    EXPECT_CALL(*mockHandler, Wrapper_CreateFile(_, _, _, _, _, _, _)).WillOnce(Return(reinterpret_cast<HANDLE>(static_cast<uintptr_t>(1))));
+    EXPECT_CALL(*mockHandler, Wrapper_CreateFile(_, _, _, _, _, _, _))
+        .WillOnce(Return(reinterpret_cast<HANDLE>(static_cast<uintptr_t>(1))));
     EXPECT_CALL(*mockHandler, Wrapper_GetCommState(_, _)).WillOnce(Return(true));
     EXPECT_CALL(*mockHandler, Wrapper_SetCommState(_, _)).WillOnce(Return(true));
     EXPECT_CALL(*mockHandler, Wrapper_SetCommTimeouts(_, _)).WillOnce(Return(true));
     EXPECT_CALL(*mockHandler, Wrapper_CloseHandle(_)).Times(1);
-    EXPECT_CALL(*mockHandler, Wrapper_ReadFile(::testing::_,
-                                               ::testing::_,
-                                               ::testing::_,
-                                               ::testing::_,
-                                               ::testing::_))
-        .WillRepeatedly([&input](HANDLE hFile,
-                                 LPVOID lpBuffer,
-                                 DWORD nNumberOfBytesToWrite,
-                                 LPDWORD lpNumberOfBytesWritten,
-                                 LPOVERLAPPED lpOverlapped) -> bool {
-            static size_t index = 0;
-            if(index == 4) { *lpNumberOfBytesWritten = 0; return true; } // timeout: success with no data
-            *reinterpret_cast<char*>(lpBuffer) = input[index++];
-            *lpNumberOfBytesWritten = 1;
-            return true;
-    });
+    EXPECT_CALL(*mockHandler, Wrapper_ReadFile(::testing::_, ::testing::_, ::testing::_, ::testing::_, ::testing::_))
+        .WillRepeatedly(
+            [&input]([[maybe_unused]] HANDLE hFile, LPVOID lpBuffer, [[maybe_unused]] DWORD nNumberOfBytesToWrite,
+                LPDWORD lpNumberOfBytesWritten, [[maybe_unused]] LPOVERLAPPED lpOverlapped) -> bool {
+                static size_t index = 0;
+                if(index == 4) {
+                    *lpNumberOfBytesWritten = 0;
+                    return true;
+                } // timeout: success with no data
+                *reinterpret_cast<char*>(lpBuffer) = input[index++];
+                *lpNumberOfBytesWritten = 1;
+                return true;
+            });
 #elif defined(LINUX)
     EXPECT_CALL(*mockHandler, Wrapper_Open(_, _)).WillOnce(Return(20));
     EXPECT_CALL(*mockHandler, Wrapper_Read(_, _, _))
-        .WillRepeatedly([&input]([[maybe_unused]] int32_t fd, 
-                                 [[maybe_unused]] char* buffer, 
-                                 [[maybe_unused]] size_t size) -> ssize_t {
+        .WillRepeatedly([&input]([[maybe_unused]] int32_t fd, [[maybe_unused]] char* buffer,
+                            [[maybe_unused]] size_t size) -> ssize_t {
             static size_t index = 0;
-            if(index >= input.size()) { return 0; }
+            if(index >= input.size()) {
+                return 0;
+            }
             buffer[0] = input[index++];
             return 1;
         });
 #endif
 
-    UartImpl serial(TEST_SERIAL_PATH, 
-                    Baudrate::_9600, 
-                    SERIAL_READ,
-                    std::move(mockHandler));
+    UartImpl serial(TEST_SERIAL_PATH, Baudrate::_9600, SERIAL_READ, std::move(mockHandler));
     serial.open();
     const std::string result(serial.readline(EscapeSequence::NULL_END));
     serial.close();
@@ -313,15 +297,10 @@ TEST(test_Uart, readline_without_open)
     testing::Mock::AllowLeak(mockHandler.get());
 
     // when
-    UartImpl serial(TEST_SERIAL_PATH, 
-                    Baudrate::_9600, 
-                    SERIAL_WRITE,
-                    std::move(mockHandler));
+    UartImpl serial(TEST_SERIAL_PATH, Baudrate::_9600, SERIAL_WRITE, std::move(mockHandler));
 
     // then
-    ASSERT_DEATH({
-        std::string result(serial.readline(EscapeSequence::NULL_END));
-    }, "Serial is not opened");
+    ASSERT_DEATH({ std::string result(serial.readline(EscapeSequence::NULL_END)); }, "Serial is not opened");
 }
 #endif
 
@@ -333,23 +312,21 @@ TEST(test_Uart, write_success)
     auto mockHandler = std::make_unique<MockSerialHandler>();
     testing::Mock::AllowLeak(mockHandler.get());
 
-    // when
-    #if defined(WINDOWS)
-        EXPECT_CALL(*mockHandler, Wrapper_CreateFile(_, _, _, _, _, _, _)).WillOnce(Return(reinterpret_cast<HANDLE>(static_cast<uintptr_t>(1))));
-        EXPECT_CALL(*mockHandler, Wrapper_GetCommState(_, _)).WillOnce(Return(true));
-        EXPECT_CALL(*mockHandler, Wrapper_SetCommState(_, _)).WillOnce(Return(true));
-        EXPECT_CALL(*mockHandler, Wrapper_SetCommTimeouts(_, _)).WillOnce(Return(true));
-        EXPECT_CALL(*mockHandler, Wrapper_CloseHandle(_)).Times(1);
-        EXPECT_CALL(*mockHandler, Wrapper_WriteFile(_, _, _, _, _)).WillOnce(Return(true));
-    #elif defined(LINUX)
-        EXPECT_CALL(*mockHandler, Wrapper_Open(_, _)).WillOnce(Return(20));
-        EXPECT_CALL(*mockHandler, Wrapper_Write(_, _, _)).WillOnce(Return(true));
-    #endif
+// when
+#if defined(WINDOWS)
+    EXPECT_CALL(*mockHandler, Wrapper_CreateFile(_, _, _, _, _, _, _))
+        .WillOnce(Return(reinterpret_cast<HANDLE>(static_cast<uintptr_t>(1))));
+    EXPECT_CALL(*mockHandler, Wrapper_GetCommState(_, _)).WillOnce(Return(true));
+    EXPECT_CALL(*mockHandler, Wrapper_SetCommState(_, _)).WillOnce(Return(true));
+    EXPECT_CALL(*mockHandler, Wrapper_SetCommTimeouts(_, _)).WillOnce(Return(true));
+    EXPECT_CALL(*mockHandler, Wrapper_CloseHandle(_)).Times(1);
+    EXPECT_CALL(*mockHandler, Wrapper_WriteFile(_, _, _, _, _)).WillOnce(Return(true));
+#elif defined(LINUX)
+    EXPECT_CALL(*mockHandler, Wrapper_Open(_, _)).WillOnce(Return(20));
+    EXPECT_CALL(*mockHandler, Wrapper_Write(_, _, _)).WillOnce(Return(true));
+#endif
 
-    UartImpl serial(TEST_SERIAL_PATH, 
-                    Baudrate::_9600, 
-                    SERIAL_WRITE,
-                    std::move(mockHandler));
+    UartImpl serial(TEST_SERIAL_PATH, Baudrate::_9600, SERIAL_WRITE, std::move(mockHandler));
 
     const auto buffer = "Test";
     serial.open();
@@ -370,10 +347,7 @@ TEST(test_Uart, write_without_open)
     testing::Mock::AllowLeak(mockHandler.get());
 
     // when
-    UartImpl serial(TEST_SERIAL_PATH, 
-                    Baudrate::_9600, 
-                    SERIAL_WRITE,
-                    std::move(mockHandler));
+    UartImpl serial(TEST_SERIAL_PATH, Baudrate::_9600, SERIAL_WRITE, std::move(mockHandler));
     const auto buffer = "Test";
 
     // then

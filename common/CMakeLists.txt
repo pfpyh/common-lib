@@ -3,6 +3,13 @@ set(TARGET_NAME common-lib)
 project(${TARGET_NAME})
 
 if (WIN32)
+    if(MSVC)
+        # Drop CMake's default /W3 so the per-target /W4 below does not
+        # trigger D9025 (overriding warning level) on every TU.
+        string(REGEX REPLACE "/W[0-4]" "" CMAKE_C_FLAGS "${CMAKE_C_FLAGS}")
+        string(REGEX REPLACE "/W[0-4]" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
+    endif()
+
     foreach(OUTPUTCONFIG ${CMAKE_CONFIGURATION_TYPES})
         string(TOUPPER ${OUTPUTCONFIG} OUTPUTCONFIG_UPPER)
         set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_${OUTPUTCONFIG_UPPER} ${CMAKE_BINARY_DIR}/bin/${OUTPUTCONFIG})
@@ -43,6 +50,14 @@ set(DEPENDENCIES FlatBuffers)
 file(GLOB_RECURSE SOURCES ${CMAKE_CURRENT_LIST_DIR}/src/*.cpp)
 
 add_library(${TARGET_NAME} SHARED ${SOURCES})
+
+if(MSVC)
+    # COMMO-76 measurement step: /W4 without /WX, own code only.
+    # Headers under extern/ (asio/flatbuffers) are external, silenced.
+    target_compile_options(${TARGET_NAME} PRIVATE
+                           /W4 /external:W0
+                           "/external:I${CMAKE_SOURCE_DIR}/extern")
+endif()
 
 target_include_directories(${TARGET_NAME} 
                            PRIVATE ${INCLUDES})

@@ -1,0 +1,51 @@
+# common-lib code style (task: COMMO-69).
+# Formatter version: clang-format 23.1.8 (pip package "clang-format==23.1.8").
+# Results differ between clang-format versions; pin this version when checking or re-formatting.
+# Options not fixed by the developer decision (COMMO-65) were chosen to minimize churn against the existing code;
+# measured changed-line counts are recorded in the PR description.
+---
+Language: Cpp
+BasedOnStyle: LLVM
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+ColumnLimit: 120
+NamespaceIndentation: None
+AccessModifierOffset: -4
+PointerAlignment: Left
+ReferenceAlignment: Left
+DerivePointerAlignment: false
+IndentCaseLabels: true
+SortIncludes: Never
+IncludeBlocks: Preserve
+BreakBeforeBraces: Custom
+BraceWrapping:
+  AfterClass: true
+  AfterStruct: true
+  AfterEnum: true
+  AfterFunction: true
+  AfterNamespace: true
+  AfterUnion: true
+  AfterExternBlock: true
+  AfterControlStatement: Never
+  BeforeLambdaBody: false
+  BeforeElse: true
+  BeforeCatch: true
+  SplitEmptyFunction: false
+  SplitEmptyRecord: false
+  SplitEmptyNamespace: false
+BreakConstructorInitializers: BeforeColon
+ConstructorInitializerIndentWidth: 8
+# Undecided options (chosen by measured churn on release/0.1.0):
+SpaceBeforeParens: Never
+AlignAfterOpenBracket: DontAlign
+BreakTemplateDeclarations: Yes
+PenaltyReturnTypeOnItsOwnLine: 1000
+AllowShortFunctionsOnASingleLine: Empty
+IndentPPDirectives: BeforeHash
+FixNamespaceComments: false
+ReflowComments: false
+AlignEscapedNewlines: DontAlign
+AllowShortBlocksOnASingleLine: Never
+AllowShortLambdasOnASingleLine: All
+...

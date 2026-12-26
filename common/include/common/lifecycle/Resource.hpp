@@ -41,7 +41,7 @@ namespace base
  */
 class BaseResource
 {
-public :
+public:
     virtual ~BaseResource() = default;
 };
 } // namespace base
@@ -53,11 +53,11 @@ public :
  */
 class COMMON_LIB_API ResourceManager : public LazySingleton<ResourceManager>
 {
-private :
+private:
     std::mutex _lock;
     std::unordered_set<base::BaseResource*> _resources;
 
-public :
+public:
     /**
      * @brief Registers a resource for tracking.
      * 
@@ -97,23 +97,26 @@ public :
  * 
  * @tparam ResourceType The type of resource to manage.
  */
-template<typename ResourceType>
+template <typename ResourceType>
 class Resource : public base::BaseResource
 {
-private :
+private:
     std::weak_ptr<ResourceType> _resource;
 
-public :
-    ~Resource() noexcept { release(); }
+public:
+    ~Resource() noexcept
+    {
+        release();
+    }
 
-public :
+public:
     /**
      * @brief Retrieves the managed resource as a shared pointer.
      * 
      * @return Shared pointer to the resource if still valid, nullptr otherwise.
      */
     auto get_ptr() noexcept -> std::shared_ptr<ResourceType>
-    { 
+    {
         return _resource.lock();
     }
 

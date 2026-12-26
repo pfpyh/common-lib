@@ -10,7 +10,9 @@ namespace common::test
 TEST(test_SizedQueue, push_back_drops_oldest_when_full)
 {
     SizedQueue<int, 3> queue;
-    for(int i = 0; i < 5; ++i) { queue.push_back(i); }
+    for(int i = 0; i < 5; ++i) {
+        queue.push_back(i);
+    }
     ASSERT_EQ(queue.size(), 3u);
     ASSERT_EQ(queue.front(), 2);
     ASSERT_EQ(queue.back(), 4);

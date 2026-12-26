@@ -45,10 +45,9 @@ namespace detail
 // is bound as soon as open() returns and a preceding close() cannot
 // race the re-bind. Destruction closes the
 // descriptor synchronously (pending handlers hold only weak_ptrs).
-class AsyncUdpSocketImpl final : public AsyncUdpSocket
-                               , public std::enable_shared_from_this<AsyncUdpSocketImpl>
+class AsyncUdpSocketImpl final : public AsyncUdpSocket, public std::enable_shared_from_this<AsyncUdpSocketImpl>
 {
-private :
+private:
     // Receive buffer and sender endpoint live in a shared state so the
     // pending async_receive_from keeps them valid until its handler runs,
     // even when the socket object itself is destroyed first (see receive()).
@@ -72,17 +71,19 @@ private :
     std::atomic<bool> _closed{false};
     std::atomic<uint64_t> _generation{0};
 
-public :
-    explicit AsyncUdpSocketImpl(const communication::Connection& conn,
-                                size_t bufferMaxSize) noexcept
-        : _conn(conn)
-        , _strand(::asio::make_strand(IOContext::get_instance()->get_context()))
-        , _socket(IOContext::get_instance()->get_context())
-        , _receiveState(std::make_shared<ReceiveState>(bufferMaxSize)) {}
+public:
+    explicit AsyncUdpSocketImpl(const communication::Connection& conn, size_t bufferMaxSize) noexcept
+            : _conn(conn), _strand(::asio::make_strand(IOContext::get_instance()->get_context())),
+              _socket(IOContext::get_instance()->get_context()),
+              _receiveState(std::make_shared<ReceiveState>(bufferMaxSize))
+    {}
 
-    ~AsyncUdpSocketImpl() noexcept { close(); }
+    ~AsyncUdpSocketImpl() noexcept
+    {
+        close();
+    }
 
-public :
+public:
     auto open() noexcept -> void override
     {
         // Bind on the strand so a close() posted just before cannot race
@@ -94,7 +95,7 @@ public :
         // Before IOContext::run() no handler can run, so bind directly.
         auto bind = [this]() {
             _generation.fetch_add(1);
-            ::asio::ip::udp::endpoint local(::asio::ip::udp::v4(), _conn._port);
+            ::asio::ip::udp::endpoint local(::asio::ip::udp::v4(), static_cast<::asio::ip::port_type>(_conn._port));
             _socket.open(local.protocol());
             _socket.set_option(::asio::ip::udp::socket::reuse_address(true));
             _socket.bind(local);
@@ -102,28 +103,26 @@ public :
         };
 
         auto ioContext = IOContext::get_instance();
-        if(!ioContext->running())
-        {
+        if(!ioContext->running()) {
             bind();
             return;
         }
-        if(IOContext::is_io_thread())
-        {
+        if(IOContext::is_io_thread()) {
             ::asio::post(_strand, [weakSelf = weak_from_this(), bind]() {
-                if(auto self = weakSelf.lock()) { bind(); }
+                if(auto self = weakSelf.lock()) {
+                    bind();
+                }
             });
             return;
         }
         auto done = std::make_shared<std::promise<void>>();
         auto future = done->get_future();
         ::asio::post(_strand, [self = shared_from_this(), bind, done]() {
-            try
-            {
+            try {
                 bind();
                 done->set_value();
             }
-            catch(...)
-            {
+            catch(...) {
                 done->set_exception(std::current_exception());
             }
         });
@@ -140,8 +139,12 @@ public :
         // destructor closes the descriptor instead.
         ::asio::post(_strand, [weakSelf = weak_from_this(), generation]() {
             auto self = weakSelf.lock();
-            if(!self || generation != self->_generation.load()) { return; }
-            if(self->_socket.is_open()) { self->_socket.close(); }
+            if(!self || generation != self->_generation.load()) {
+                return;
+            }
+            if(self->_socket.is_open()) {
+                self->_socket.close();
+            }
         });
     }
 
@@ -153,14 +156,13 @@ public :
         // handler then finds the weak_ptr expired and returns without
         // invoking either callback. The buffer/endpoint state is held
         // strongly by the handler, so it outlives the socket object.
-        ::asio::post(_strand,
-                     [weakSelf = weak_from_this(),
-                      onReceive = std::move(onReceiveHandler),
-                      onError = std::move(onErrorHandler)]() mutable {
+        ::asio::post(_strand, [weakSelf = weak_from_this(), onReceive = std::move(onReceiveHandler),
+                                  onError = std::move(onErrorHandler)]() mutable {
             auto self = weakSelf.lock();
-            if(!self) { return; }
-            if(self->_closed.load() || !self->_socket.is_open())
-            {
+            if(!self) {
+                return;
+            }
+            if(self->_closed.load() || !self->_socket.is_open()) {
                 LogDebug << "Receive loop not started: socket is not open";
                 return;
             }
@@ -168,90 +170,88 @@ public :
         });
     }
 
-private :
+private:
     // Must be called on the strand.
     auto receiveOnStrand(onReceive onReceiveHandler, onError onErrorHandler) -> void
     {
-        _socket.async_receive_from(::asio::buffer(_receiveState->_buffer),
-                                   _receiveState->_senderEndpoint,
-            ::asio::bind_executor(_strand,
-            [weakSelf = weak_from_this(), state = _receiveState,
-             onReceive = std::move(onReceiveHandler), onError = std::move(onErrorHandler)]
-            (const auto& ec, std::size_t bytes) mutable {
-                auto self = weakSelf.lock();
-                if(!self || self->_closed.load()) { return; }
+        _socket.async_receive_from(::asio::buffer(_receiveState->_buffer), _receiveState->_senderEndpoint,
+            ::asio::bind_executor(
+                _strand, [weakSelf = weak_from_this(), state = _receiveState, onReceive = std::move(onReceiveHandler),
+                             onError = std::move(onErrorHandler)](const auto& ec, std::size_t bytes) mutable {
+                    auto self = weakSelf.lock();
+                    if(!self || self->_closed.load()) {
+                        return;
+                    }
 
-                if(!ec)
-                {
-                    std::vector<uint8_t> recvBuffer(state->_buffer.begin(),
-                                                    state->_buffer.begin() + bytes);
-                    onReceive(recvBuffer, state->_senderEndpoint);
-                    // The callback may have closed the socket (or released
-                    // the last reference); only re-arm while still open.
-                    if(!self->_closed.load() && self->_socket.is_open())
-                    {
-                        self->receive(std::move(onReceive), std::move(onError));
+                    if(!ec) {
+                        std::vector<uint8_t> recvBuffer(state->_buffer.begin(), state->_buffer.begin() + bytes);
+                        onReceive(recvBuffer, state->_senderEndpoint);
+                        // The callback may have closed the socket (or released
+                        // the last reference); only re-arm while still open.
+                        if(!self->_closed.load() && self->_socket.is_open()) {
+                            self->receive(std::move(onReceive), std::move(onError));
+                        }
                     }
-                }
-                else if(ec == ::asio::error::operation_aborted)
-                {
-                    LogDebug << "Receive loop stopped";
-                }
-                else
-                {
-                    LogDebug << "Receive error: " << ec.message();
-                    if(onError) { onError(ec); }
-                    if(!self->_closed.load() && self->_socket.is_open())
-                    {
-                        self->receive(std::move(onReceive), std::move(onError));
+                    else if(ec == ::asio::error::operation_aborted) {
+                        LogDebug << "Receive loop stopped";
                     }
-                }
-        }));
+                    else {
+                        LogDebug << "Receive error: " << ec.message();
+                        if(onError) {
+                            onError(ec);
+                        }
+                        if(!self->_closed.load() && self->_socket.is_open()) {
+                            self->receive(std::move(onReceive), std::move(onError));
+                        }
+                    }
+                }));
     }
 
-public :
-    auto send(const communication::Connection& dest,
-              const std::vector<uint8_t>& data,
-              onSend onSendHandler /*= nullptr*/,
-              onError onErrorHandler /*= nullptr*/ ) noexcept -> void override
+public:
+    auto send(const communication::Connection& dest, const std::vector<uint8_t>& data,
+        onSend onSendHandler /*= nullptr*/, onError onErrorHandler /*= nullptr*/) noexcept -> void override
     {
         auto buffer = std::make_shared<std::vector<uint8_t>>(data);
-        ::asio::ip::udp::endpoint endpoint(::asio::ip::make_address(dest._address), dest._port);
+        ::asio::ip::udp::endpoint endpoint(
+            ::asio::ip::make_address(dest._address), static_cast<::asio::ip::port_type>(dest._port));
 
         // Strong capture: the send keeps the socket alive until it
         // completes, so releasing the shared_ptr right after send()
         // cannot destroy the socket under the pending async_send_to.
         // Datagrams need no send queue: each async_send_to is atomic,
         // and the strand serializes their initiation.
-        ::asio::post(_strand,
-                     [self = shared_from_this(), buffer, endpoint,
-                      onSend = std::move(onSendHandler),
-                      onError = std::move(onErrorHandler)]() mutable {
-            if(self->_closed.load() || !self->_socket.is_open())
-            {
+        ::asio::post(_strand, [self = shared_from_this(), buffer, endpoint, onSend = std::move(onSendHandler),
+                                  onError = std::move(onErrorHandler)]() mutable {
+            if(self->_closed.load() || !self->_socket.is_open()) {
                 LogDebug << "Send error: socket is not open";
-                if(onError) { onError(::asio::error::bad_descriptor); }
+                if(onError) {
+                    onError(::asio::error::bad_descriptor);
+                }
                 return;
             }
             self->_socket.async_send_to(::asio::buffer(*buffer), endpoint,
-                ::asio::bind_executor(self->_strand,
-                [self, buffer, onSend = std::move(onSend),
-                 onError = std::move(onError)]
-                (const auto& ec, std::size_t bytes) {
-                    if(!ec) { if(onSend) { onSend(bytes); } }
-                    else
-                    {
-                        LogDebug << "Send error: " << ec.message();
-                        if(onError) { onError(ec); }
-                    }
-            }));
+                ::asio::bind_executor(
+                    self->_strand, [self, buffer, onSend = std::move(onSend), onError = std::move(onError)](
+                                       const auto& ec, std::size_t bytes) {
+                        if(!ec) {
+                            if(onSend) {
+                                onSend(bytes);
+                            }
+                        }
+                        else {
+                            LogDebug << "Send error: " << ec.message();
+                            if(onError) {
+                                onError(ec);
+                            }
+                        }
+                    }));
         });
     }
 };
 } // namespace detail
 
-auto AsyncUdpSocket::__create(const communication::Connection& conn,
-                              size_t datagramMaxSize /*= 65507*/) noexcept -> std::shared_ptr<AsyncUdpSocket>
+auto AsyncUdpSocket::__create(const communication::Connection& conn, size_t datagramMaxSize /*= 65507*/) noexcept
+    -> std::shared_ptr<AsyncUdpSocket>
 {
     return std::make_shared<detail::AsyncUdpSocketImpl>(conn, datagramMaxSize);
 }

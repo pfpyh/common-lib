@@ -33,16 +33,15 @@ namespace common
 {
 class COMMON_LIB_API BaseException : public std::exception
 {
-protected :
+protected:
     std::string _message;
 
-    explicit BaseException(const char* prefix)
-        : _message(prefix) { }
+    explicit BaseException(const char* prefix) : _message(prefix) {}
     BaseException(const char* prefix, const std::string& detail)
-        : _message(detail.empty() ? std::string(prefix)
-                                  : std::string(prefix) + ":" + detail) { }
+            : _message(detail.empty() ? std::string(prefix) : std::string(prefix) + ":" + detail)
+    {}
 
-public :
+public:
     const char* what() const noexcept override
     {
         return _message.c_str();
@@ -51,46 +50,36 @@ public :
 
 class COMMON_LIB_API AlreadyRunningException : public BaseException
 {
-public :
-    AlreadyRunningException()
-        : BaseException("already running") { }
-    AlreadyRunningException(const std::string& detail)
-        : BaseException("already running", detail) { }
+public:
+    AlreadyRunningException() : BaseException("already running") {}
+    AlreadyRunningException(const std::string& detail) : BaseException("already running", detail) {}
 };
 
 class COMMON_LIB_API BadHandlingException : public BaseException
 {
-public :
-    BadHandlingException()
-        : BaseException("bad handling") { }
-    BadHandlingException(const std::string& detail)
-        : BaseException("bad handling", detail) { }
+public:
+    BadHandlingException() : BaseException("bad handling") {}
+    BadHandlingException(const std::string& detail) : BaseException("bad handling", detail) {}
 };
 
 class COMMON_LIB_API RuntimeException : public BaseException
 {
-public :
-    RuntimeException()
-        : BaseException("runtime error") { }
-    RuntimeException(const std::string& detail)
-        : BaseException("runtime error", detail) { }
+public:
+    RuntimeException() : BaseException("runtime error") {}
+    RuntimeException(const std::string& detail) : BaseException("runtime error", detail) {}
 };
 
 class COMMON_LIB_API OutOfRangeException : public BaseException
 {
-public :
-    OutOfRangeException()
-        : BaseException("out of range") { }
-    OutOfRangeException(const std::string& detail)
-        : BaseException("out of range", detail) { }
+public:
+    OutOfRangeException() : BaseException("out of range") {}
+    OutOfRangeException(const std::string& detail) : BaseException("out of range", detail) {}
 };
 
 class COMMON_LIB_API CommunicationException : public BaseException
 {
-public :
-    CommunicationException()
-        : BaseException("communication error") { }
-    CommunicationException(const std::string& detail)
-        : BaseException("communication error", detail) { }
+public:
+    CommunicationException() : BaseException("communication error") {}
+    CommunicationException(const std::string& detail) : BaseException("communication error", detail) {}
 };
 } // namespace common

@@ -38,8 +38,7 @@ namespace
 auto churnHeap() -> void
 {
     std::vector<std::string> blocks;
-    for(int i = 0; i < 64; ++i)
-    {
+    for(int i = 0; i < 64; ++i) {
         blocks.emplace_back(48, static_cast<char>('a' + (i % 26)));
     }
 }
@@ -47,12 +46,10 @@ auto churnHeap() -> void
 template <typename ExceptionType>
 auto checkWhat(const std::string& expected) -> void
 {
-    try
-    {
+    try {
         throw ExceptionType();
     }
-    catch(const std::exception& e)
-    {
+    catch(const std::exception& e) {
         churnHeap();
         EXPECT_STREQ(e.what(), expected.c_str());
     }
@@ -64,12 +61,10 @@ auto checkWhatWithDetail(const std::string& expected) -> void
     // Detail long enough that prefix:detail exceeds SSO capacity and
     // the message lives on the heap.
     const std::string detail = "detail-long-enough-to-force-heap-allocation";
-    try
-    {
+    try {
         throw ExceptionType(detail);
     }
-    catch(const std::exception& e)
-    {
+    catch(const std::exception& e) {
         churnHeap();
         EXPECT_STREQ(e.what(), (expected + ":" + detail).c_str());
         // what() must stay valid and identical across calls.

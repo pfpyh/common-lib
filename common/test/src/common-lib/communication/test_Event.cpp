@@ -28,8 +28,16 @@ SOFTWARE.
 #include "common/asio/AsyncTcp.hpp"
 #include "common/communication/Event.hpp"
 
+#include "test_Port.hpp"
+
 namespace common::communication::test
 {
+// COMMO-70: positive waits return as soon as the condition is met, so a generous
+// deadline costs nothing on success and only absorbs slow CI hosts. The 1s deadline
+// made async_event flaky (run 51514239451). Negative waits (topic_isolation) keep
+// their short window on purpose: they assert that nothing arrives.
+constexpr auto kWaitTimeout = std::chrono::seconds(10);
+
 struct DataType
 {
     int32_t _1 = 0;
@@ -51,26 +59,13 @@ class test_Event : public ::testing::Test
 {
 public:
     Connection conn;
-    
+
     void SetUp() override
     {
-        static const std::unordered_map<std::string_view, uint16_t> portMap = {
-            {"async_event",                    38001},
-            {"topic_isolation",                38002},
-            {"multiple_subscribers_same_topic",38003},
-            {"multiple_publishes",             38004},
-            {"publish_before_connect",         38005},
-            {"double_regist",                  38006},
-            {"double_subscribe",               38007},
-            {"unsubscribe",                    38008},
-            {"broker_destroy_without_stop_refuses_new_connections", 38009},
-        };
-
         conn._protocol = Protocol::TCP;
-        conn._address  = "127.0.0.1";
-        auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
-        auto it = portMap.find(info->name());
-        conn._port = (it != portMap.end()) ? it->second : 38000;
+        conn._address = "127.0.0.1";
+        // COMMO-70/71: dynamic port instead of fixed 38000~38009 (avoids collisions between test processes).
+        conn._port = test_util::findFreeTcpPort();
 
         asio::IOContext::get_instance()->run();
         broker = std::make_unique<asio::AsyncEventBroker>();
@@ -79,7 +74,9 @@ public:
 
     void TearDown() override
     {
-        if(broker) { broker->stop(); }
+        if(broker) {
+            broker->stop();
+        }
         broker.reset();
         asio::IOContext::get_instance()->stop();
     }
@@ -91,21 +88,18 @@ TEST_F(test_Event, async_event)
 {
     // given
     auto promise = std::make_shared<std::promise<DataType>>();
-    auto future  = promise->get_future();
+    auto future = promise->get_future();
 
     // when
-    auto provider = EventPublisher<DataType>::create(conn, 10);
+    auto provider = EventPublisher<DataType>::create(conn, static_cast<uint16_t>(10));
     provider->regist();
 
-    auto consumer = EventSubscriber<DataType>::create(conn, 10);
-    consumer->subscribe([promise](const DataType& data) {
-        promise->set_value(data);
-    }, [&provider]() {
-        provider->publish(DataType());
-    });
+    auto consumer = EventSubscriber<DataType>::create(conn, static_cast<uint16_t>(10));
+    consumer->subscribe([promise](const DataType& data) { promise->set_value(data); },
+        [&provider]() { provider->publish(DataType()); });
 
     // then
-    const auto success = future.wait_for(std::chrono::seconds(1));
+    const auto success = future.wait_for(kWaitTimeout);
     ASSERT_TRUE(success == std::future_status::ready);
 }
 
@@ -113,23 +107,24 @@ TEST_F(test_Event, topic_isolation)
 {
     // given
     auto promise = std::make_shared<std::promise<void>>();
-    auto future  = promise->get_future();
+    auto future = promise->get_future();
 
-    auto provider = EventPublisher<DataType>::create(conn, 20);
+    auto provider = EventPublisher<DataType>::create(conn, static_cast<uint16_t>(20));
     provider->regist();
 
-    auto consumer = EventSubscriber<DataType>::create(conn, 10);
+    auto consumer = EventSubscriber<DataType>::create(conn, static_cast<uint16_t>(10));
     consumer->subscribe([promise](const DataType&) { promise->set_value(); });
 
     // when
     // Use a dummy subscriber on topic 20 to guarantee publish happens after broker registration
     auto ready = std::make_shared<std::promise<void>>();
-    auto dummy = EventSubscriber<DataType>::create(conn, 20);
-    dummy->subscribe([](const DataType&) {}, [&provider, ready]() {
-        provider->publish(DataType());
-        ready->set_value();
-    });
-    ready->get_future().wait_for(std::chrono::seconds(1));
+    auto dummy = EventSubscriber<DataType>::create(conn, static_cast<uint16_t>(20));
+    dummy->subscribe([](const DataType&) {},
+        [&provider, ready]() {
+            provider->publish(DataType());
+            ready->set_value();
+        });
+    ready->get_future().wait_for(kWaitTimeout);
 
     // then
     const auto status = future.wait_for(std::chrono::milliseconds(200));
@@ -141,72 +136,80 @@ TEST_F(test_Event, multiple_subscribers_same_topic)
     // given
     auto promise1 = std::make_shared<std::promise<void>>();
     auto promise2 = std::make_shared<std::promise<void>>();
-    auto future1  = promise1->get_future();
-    auto future2  = promise2->get_future();
+    auto future1 = promise1->get_future();
+    auto future2 = promise2->get_future();
 
-    auto provider = EventPublisher<DataType>::create(conn, 10);
+    auto provider = EventPublisher<DataType>::create(conn, static_cast<uint16_t>(10));
     provider->regist();
 
     // when
     // Publish only after both subscribers have received ACK from the broker
-    auto subCount    = std::make_shared<std::atomic<int>>(0);
+    auto subCount = std::make_shared<std::atomic<int>>(0);
     auto onSubscribed = [&provider, subCount]() {
-        if(subCount->fetch_add(1) + 1 == 2) { provider->publish(DataType()); }
+        if(subCount->fetch_add(1) + 1 == 2) {
+            provider->publish(DataType());
+        }
     };
 
-    auto consumer1 = EventSubscriber<DataType>::create(conn, 10);
+    auto consumer1 = EventSubscriber<DataType>::create(conn, static_cast<uint16_t>(10));
     consumer1->subscribe([promise1](const DataType&) { promise1->set_value(); }, onSubscribed);
 
-    auto consumer2 = EventSubscriber<DataType>::create(conn, 10);
+    auto consumer2 = EventSubscriber<DataType>::create(conn, static_cast<uint16_t>(10));
     consumer2->subscribe([promise2](const DataType&) { promise2->set_value(); }, onSubscribed);
 
     // then
-    ASSERT_EQ(future1.wait_for(std::chrono::seconds(1)), std::future_status::ready);
-    ASSERT_EQ(future2.wait_for(std::chrono::seconds(1)), std::future_status::ready);
+    ASSERT_EQ(future1.wait_for(kWaitTimeout), std::future_status::ready);
+    ASSERT_EQ(future2.wait_for(kWaitTimeout), std::future_status::ready);
 }
 
 TEST_F(test_Event, multiple_publishes)
 {
     // given
-    constexpr int N  = 3;
-    auto promise     = std::make_shared<std::promise<void>>();
-    auto future      = promise->get_future();
-    auto recvCount   = std::make_shared<std::atomic<int>>(0);
+    constexpr int N = 3;
+    auto promise = std::make_shared<std::promise<void>>();
+    auto future = promise->get_future();
+    auto recvCount = std::make_shared<std::atomic<int>>(0);
 
-    auto provider = EventPublisher<DataType>::create(conn, 10);
+    auto provider = EventPublisher<DataType>::create(conn, static_cast<uint16_t>(10));
     provider->regist();
 
     // when
-    auto consumer = EventSubscriber<DataType>::create(conn, 10);
-    consumer->subscribe([recvCount, promise, N](const DataType&) {
-        if(recvCount->fetch_add(1) + 1 == N) { promise->set_value(); }
-    }, [&provider, N]() {
-        for(int i = 0; i < N; ++i) { provider->publish(DataType()); }
-    });
+    auto consumer = EventSubscriber<DataType>::create(conn, static_cast<uint16_t>(10));
+    consumer->subscribe(
+        [recvCount, promise, N](const DataType&) {
+            if(recvCount->fetch_add(1) + 1 == N) {
+                promise->set_value();
+            }
+        },
+        [&provider, N]() {
+            for(int i = 0; i < N; ++i) {
+                provider->publish(DataType());
+            }
+        });
 
     // then
-    ASSERT_EQ(future.wait_for(std::chrono::seconds(1)), std::future_status::ready);
+    ASSERT_EQ(future.wait_for(kWaitTimeout), std::future_status::ready);
     ASSERT_EQ(recvCount->load(), N);
 }
 
 TEST_F(test_Event, publish_before_connect)
 {
     // given
-    auto provider = EventPublisher<DataType>::create(conn, 10);
+    auto provider = EventPublisher<DataType>::create(conn, static_cast<uint16_t>(10));
 
     // when
     ASSERT_NO_THROW(provider->publish(DataType()));
 
     // then: normal communication still works after the ignored publish
     auto promise = std::make_shared<std::promise<void>>();
-    auto future  = promise->get_future();
+    auto future = promise->get_future();
 
     provider->regist();
-    auto consumer = EventSubscriber<DataType>::create(conn, 10);
-    consumer->subscribe([promise](const DataType&) { promise->set_value(); },
-                        [&provider]() { provider->publish(DataType()); });
+    auto consumer = EventSubscriber<DataType>::create(conn, static_cast<uint16_t>(10));
+    consumer->subscribe(
+        [promise](const DataType&) { promise->set_value(); }, [&provider]() { provider->publish(DataType()); });
 
-    ASSERT_EQ(future.wait_for(std::chrono::seconds(1)), std::future_status::ready);
+    ASSERT_EQ(future.wait_for(kWaitTimeout), std::future_status::ready);
 }
 
 TEST_F(test_Event, double_regist)
@@ -216,23 +219,23 @@ TEST_F(test_Event, double_regist)
     // an IOContext worker thread, which cannot be caught via ASSERT_DEATH (fork-based)
 #if !STRICT_MODE_ENABLED
     auto recvCount = std::make_shared<std::atomic<int>>(0);
-    auto promise   = std::make_shared<std::promise<void>>();
-    auto future    = promise->get_future();
+    auto promise = std::make_shared<std::promise<void>>();
+    auto future = promise->get_future();
 
-    auto provider = EventPublisher<DataType>::create(conn, 10);
+    auto provider = EventPublisher<DataType>::create(conn, static_cast<uint16_t>(10));
     provider->regist();
 
     // when
-    auto consumer = EventSubscriber<DataType>::create(conn, 10);
+    auto consumer = EventSubscriber<DataType>::create(conn, static_cast<uint16_t>(10));
     consumer->subscribe([recvCount](const DataType&) { recvCount->fetch_add(1); },
-    [&provider, promise]() {
-        provider->regist();
-        provider->publish(DataType());
-        promise->set_value();
-    });
+        [&provider, promise]() {
+            provider->regist();
+            provider->publish(DataType());
+            promise->set_value();
+        });
 
     // then
-    ASSERT_EQ(future.wait_for(std::chrono::seconds(1)), std::future_status::ready);
+    ASSERT_EQ(future.wait_for(kWaitTimeout), std::future_status::ready);
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
     ASSERT_EQ(recvCount->load(), 1);
 #endif
@@ -245,23 +248,23 @@ TEST_F(test_Event, double_subscribe)
     // an IOContext worker thread, which cannot be caught via ASSERT_DEATH (fork-based)
 #if !STRICT_MODE_ENABLED
     auto recvCount = std::make_shared<std::atomic<int>>(0);
-    auto promise   = std::make_shared<std::promise<void>>();
-    auto future    = promise->get_future();
+    auto promise = std::make_shared<std::promise<void>>();
+    auto future = promise->get_future();
 
-    auto provider = EventPublisher<DataType>::create(conn, 10);
+    auto provider = EventPublisher<DataType>::create(conn, static_cast<uint16_t>(10));
     provider->regist();
 
     // when
-    auto consumer = EventSubscriber<DataType>::create(conn, 10);
+    auto consumer = EventSubscriber<DataType>::create(conn, static_cast<uint16_t>(10));
     consumer->subscribe([recvCount](const DataType&) { recvCount->fetch_add(1); },
-    [&consumer, &provider, promise, recvCount]() {
-        consumer->subscribe([recvCount](const DataType&) { recvCount->fetch_add(1); });
-        provider->publish(DataType());
-        promise->set_value();
-    });
+        [&consumer, &provider, promise, recvCount]() {
+            consumer->subscribe([recvCount](const DataType&) { recvCount->fetch_add(1); });
+            provider->publish(DataType());
+            promise->set_value();
+        });
 
     // then
-    future.wait_for(std::chrono::seconds(1));
+    future.wait_for(kWaitTimeout);
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
     ASSERT_EQ(recvCount->load(), 1);
 #endif
@@ -270,19 +273,23 @@ TEST_F(test_Event, double_subscribe)
 TEST_F(test_Event, unsubscribe)
 {
     // given
-    auto recvCount   = std::make_shared<std::atomic<int>>(0);
-    auto firstRecv   = std::make_shared<std::promise<void>>();
+    auto recvCount = std::make_shared<std::atomic<int>>(0);
+    auto firstRecv = std::make_shared<std::promise<void>>();
     auto firstFuture = firstRecv->get_future();
 
-    auto provider = EventPublisher<DataType>::create(conn, 10);
+    auto provider = EventPublisher<DataType>::create(conn, static_cast<uint16_t>(10));
     provider->regist();
 
-    auto consumer = EventSubscriber<DataType>::create(conn, 10);
-    consumer->subscribe([recvCount, firstRecv](const DataType&) {
-        if(recvCount->fetch_add(1) == 0) { firstRecv->set_value(); }
-    }, [&provider]() { provider->publish(DataType()); });
+    auto consumer = EventSubscriber<DataType>::create(conn, static_cast<uint16_t>(10));
+    consumer->subscribe(
+        [recvCount, firstRecv](const DataType&) {
+            if(recvCount->fetch_add(1) == 0) {
+                firstRecv->set_value();
+            }
+        },
+        [&provider]() { provider->publish(DataType()); });
 
-    ASSERT_EQ(firstFuture.wait_for(std::chrono::seconds(1)), std::future_status::ready);
+    ASSERT_EQ(firstFuture.wait_for(kWaitTimeout), std::future_status::ready);
 
     // when
     consumer->unsubscribe();
@@ -303,17 +310,15 @@ TEST_F(test_Event, broker_destroy_without_stop_refuses_new_connections)
     broker.reset(); // deliberately no stop()
 
     auto connectCount = std::make_shared<std::atomic<int>>(0);
-    auto errorCount   = std::make_shared<std::atomic<int>>(0);
+    auto errorCount = std::make_shared<std::atomic<int>>(0);
 
     auto clientSocket = asio::AsyncTcpSocket::create(conn);
     clientSocket->connect(
-        [connectCount]() { connectCount->fetch_add(1); },
-        [errorCount](const auto&) { errorCount->fetch_add(1); });
+        [connectCount]() { connectCount->fetch_add(1); }, [errorCount](const auto&) { errorCount->fetch_add(1); });
 
     // 10s: on Windows a refused localhost connect can take over 2s to report.
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-    while(errorCount->load() == 0 && std::chrono::steady_clock::now() < deadline)
-    {
+    while(errorCount->load() == 0 && std::chrono::steady_clock::now() < deadline) {
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
     EXPECT_EQ(errorCount->load(), 1);
