@@ -31,6 +31,7 @@ SOFTWARE.
 #include <asio/strand.hpp>
 
 #include <atomic>
+#include <cstddef>
 #include <future>
 
 namespace common::asio
@@ -184,7 +185,8 @@ private:
                     }
 
                     if(!ec) {
-                        std::vector<uint8_t> recvBuffer(state->_buffer.begin(), state->_buffer.begin() + bytes);
+                        std::vector<uint8_t> recvBuffer(
+                            state->_buffer.begin(), state->_buffer.begin() + static_cast<std::ptrdiff_t>(bytes));
                         onReceive(recvBuffer, state->_senderEndpoint);
                         // The callback may have closed the socket (or released
                         // the last reference); only re-arm while still open.

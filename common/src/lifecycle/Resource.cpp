@@ -48,7 +48,7 @@ auto ResourceManager::audit() -> void
 }
 
 template <>
-Resource<threading::Thread>::~Resource()
+Resource<threading::Thread>::~Resource() noexcept
 {
     release();
 }

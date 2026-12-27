@@ -178,10 +178,14 @@ auto Timer::__create(Function&& func, Interval interval) noexcept -> std::unique
         sharedTimer.get(), [sharedTimer](Timer*) mutable { sharedTimer.reset(); });
 }
 
+// Suppression baseline (COMMO-98): the tracked AlreadyRunningException path of start() is
+// unreachable for a fresh TimerDetail (_running == false); only resource exhaustion (e.g. thread
+// creation failure) remains, which terminates under the noexcept contract.
+// Release condition: remove when the noexcept contract of Timer::async is revisited.
+// NOLINTNEXTLINE(bugprone-exception-escape): AlreadyRunning unreachable (fresh TimerDetail); OOM terminates
 auto Timer::async(Function&& func, Interval interval) noexcept -> std::future<void>
 {
-    auto sharedTimer =
-        std::shared_ptr<detail::TimerDetail>(new detail::TimerDetail(std::forward<Function>(func), interval, true));
+    auto sharedTimer = std::make_shared<detail::TimerDetail>(std::forward<Function>(func), interval, true);
     detail::TimerManager::get_instance()->regist(sharedTimer);
     return sharedTimer->start();
 }

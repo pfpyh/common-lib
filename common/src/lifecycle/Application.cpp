@@ -69,14 +69,14 @@ auto get_binary_path() -> std::string
     char buffer[MAX_PATH];
     DWORD length = GetModuleFileNameA(nullptr, buffer, MAX_PATH);
     if(length > 0 && length < MAX_PATH) {
-        path = std::move(std::string(buffer, length));
+        path = std::string(buffer, length);
     }
 #elif defined(LINUX)
     char buffer[PATH_MAX];
     ssize_t length = readlink("/proc/self/exe", buffer, sizeof(buffer) - 1);
     if(length != -1) {
         buffer[length] = '\0';
-        path = std::move(std::string(buffer));
+        path = std::string(buffer);
     }
 #endif
     return path;
