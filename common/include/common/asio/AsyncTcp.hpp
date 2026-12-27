@@ -84,7 +84,8 @@ public:
      * shared_ptr instead closes the socket synchronously in the
      * destructor. Closing the socket causes the peer's receive loop to
      * receive an eof error. Sends still queued at disconnect fail with
-     * SEND_FAILURE.
+     * SEND_FAILURE. A close error is logged with LogError (disconnect()
+     * and the destructor are noexcept).
      */
     virtual auto disconnect() -> void = 0;
 
@@ -154,6 +155,10 @@ public:
      *
      * @note The loop runs until stop() is called or IOContext is stopped.
      * @note Do not call listen() more than once on the same instance.
+     * @note listen() is noexcept: if the address is invalid or the port
+     *       cannot be bound (for example, the port is already in use), the
+     *       error is logged with LogError and the listener stays not
+     *       accepting; no exception is thrown.
      * @note The accept loop does not keep the listener alive: releasing
      *       the last shared_ptr destroys the listener and closes the
      *       port, even without stop().
@@ -165,7 +170,8 @@ public:
      *
      * The close is posted to the internal strand and takes effect
      * asynchronously; releasing the last shared_ptr instead closes the
-     * port synchronously in the destructor.
+     * port synchronously in the destructor. A close error is logged with
+     * LogError (stop() is noexcept).
      * Already accepted sockets are not affected.
      */
     virtual auto stop() noexcept -> void = 0;

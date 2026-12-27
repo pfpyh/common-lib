@@ -32,7 +32,8 @@ SOFTWARE.
 
 #include <atomic>
 #include <cstddef>
-#include <future>
+#include <exception>
+#include <thread>
 
 namespace common::asio
 {
@@ -44,7 +45,8 @@ namespace detail
 // public methods may be called from any thread. open() binds on the
 // strand and waits for completion on the caller thread, so the port
 // is bound as soon as open() returns and a preceding close() cannot
-// race the re-bind. Destruction closes the
+// race the re-bind; a bind failure is logged and leaves the socket
+// closed (open() is noexcept). Destruction closes the
 // descriptor synchronously (pending handlers hold only weak_ptrs).
 class AsyncUdpSocketImpl final : public AsyncUdpSocket, public std::enable_shared_from_this<AsyncUdpSocketImpl>
 {
@@ -90,44 +92,86 @@ public:
         // Bind on the strand so a close() posted just before cannot race
         // or undo the re-bind, but wait for it on the caller thread so
         // the port is bound when open() returns (a peer may send
-        // immediately). Exceptions from bind propagate to the caller.
+        // immediately). open() is noexcept: every socket call uses the
+        // error_code overload, a failure is logged with LogError and the
+        // socket is left closed, and the catch-all guards against
+        // exceptions asio can still raise internally so nothing escapes and
+        // calls std::terminate.
         // From an io thread waiting could deadlock the strand, so the
         // bind is only posted there; same-object ordering is preserved.
         // Before IOContext::run() no handler can run, so bind directly.
-        auto bind = [this]() {
-            _generation.fetch_add(1);
-            ::asio::ip::udp::endpoint local(::asio::ip::udp::v4(), static_cast<::asio::ip::port_type>(_conn._port));
-            _socket.open(local.protocol());
-            _socket.set_option(::asio::ip::udp::socket::reuse_address(true));
-            _socket.bind(local);
-            _closed.store(false);
+        auto closeAfterFailure = [this]() {
+            if(_socket.is_open()) {
+                ::asio::error_code closeEc;
+                if(_socket.close(closeEc)) {
+                    LogDebug << "AsyncUdp open failed: socket close error: " << closeEc.message();
+                }
+            }
+            _closed.store(true);
         };
 
-        auto ioContext = IOContext::get_instance();
-        if(!ioContext->running()) {
-            bind();
-            return;
-        }
-        if(IOContext::is_io_thread()) {
-            ::asio::post(_strand, [weakSelf = weak_from_this(), bind]() {
-                if(auto self = weakSelf.lock()) {
-                    bind();
-                }
-            });
-            return;
-        }
-        auto done = std::make_shared<std::promise<void>>();
-        auto future = done->get_future();
-        ::asio::post(_strand, [self = shared_from_this(), bind, done]() {
+        auto bind = [this, closeAfterFailure]() {
             try {
-                bind();
-                done->set_value();
+                _generation.fetch_add(1);
+                const ::asio::ip::udp::endpoint local(
+                    ::asio::ip::udp::v4(), static_cast<::asio::ip::port_type>(_conn._port));
+                // The error_code overloads return the error code and also set
+                // ec; the || chain stops at the first failing step.
+                ::asio::error_code ec;
+                const bool failed =
+                    static_cast<bool>(_socket.open(local.protocol(), ec)) ||
+                    static_cast<bool>(_socket.set_option(::asio::ip::udp::socket::reuse_address(true), ec)) ||
+                    static_cast<bool>(_socket.bind(local, ec));
+                if(failed) {
+                    LogError << "AsyncUdp open failed on port " << _conn._port << ": " << ec.message();
+                    closeAfterFailure();
+                    return;
+                }
+                _closed.store(false);
+            }
+            catch(const std::exception& e) {
+                LogError << "AsyncUdp open failed on port " << _conn._port << ": " << e.what();
+                closeAfterFailure();
             }
             catch(...) {
-                done->set_exception(std::current_exception());
+                LogError << "AsyncUdp open failed on port " << _conn._port << ": unknown exception";
+                closeAfterFailure();
             }
-        });
-        future.get();
+        };
+
+        try {
+            auto ioContext = IOContext::get_instance();
+            if(!ioContext->running()) {
+                bind();
+                return;
+            }
+            if(IOContext::is_io_thread()) {
+                ::asio::post(_strand, [weakSelf = weak_from_this(), bind]() {
+                    if(auto self = weakSelf.lock()) {
+                        bind();
+                    }
+                });
+                return;
+            }
+            // Wait for the strand to run bind() without a std::future:
+            // future.get() can rethrow, and open() must not throw.
+            auto done = std::make_shared<std::atomic<bool>>(false);
+            ::asio::post(_strand, [self = shared_from_this(), bind, done]() {
+                bind();
+                done->store(true, std::memory_order_release);
+            });
+            while(!done->load(std::memory_order_acquire)) {
+                std::this_thread::yield();
+            }
+        }
+        catch(const std::exception& e) {
+            LogError << "AsyncUdp open failed on port " << _conn._port << ": " << e.what();
+            closeAfterFailure();
+        }
+        catch(...) {
+            LogError << "AsyncUdp open failed on port " << _conn._port << ": unknown exception";
+            closeAfterFailure();
+        }
     }
 
     auto close() noexcept -> void override
@@ -144,7 +188,12 @@ public:
                 return;
             }
             if(self->_socket.is_open()) {
-                self->_socket.close();
+                // close(ec): close() is noexcept and also runs from the
+                // noexcept destructor, so a close error is logged.
+                ::asio::error_code ec;
+                if(self->_socket.close(ec)) {
+                    LogError << "AsyncUdp socket close error: " << ec.message();
+                }
             }
         });
     }
