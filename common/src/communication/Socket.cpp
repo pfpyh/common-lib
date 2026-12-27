@@ -25,6 +25,7 @@ SOFTWARE.
 #include "common/communication/Socket.hpp"
 #include "common/Exception.hpp"
 
+#include <chrono>
 #include <cstring>
 #include <string>
 
@@ -155,12 +156,17 @@ public:
             throw CommunicationException(what);
         }
 #elif defined(LINUX)
-        if((readSize = ::read(get_conn(), buffer, size)) == 0) {
+        ssize_t readResult = 0;
+        do {
+            readResult = ::read(get_conn(), buffer, size);
+        } while(readResult < 0 && errno == EINTR);
+        if(readResult <= 0) {
             const int32_t errNo = errno;
             std::string what("Socket error:");
             what += error_message(errNo);
             throw CommunicationException(what);
         }
+        readSize = static_cast<size_t>(readResult);
 #endif
         return readSize;
     }
@@ -173,24 +179,49 @@ public:
     auto read([[maybe_unused]] void* buffer, [[maybe_unused]] const size_t size,
         [[maybe_unused]] const uint32_t millisecond) -> size_t override
     {
-        size_t readSize = 0;
 #if defined(WIN32)
-
+        // Windows branch is kept as a stub: it returns 0 immediately without waiting or reading.
+        // Linux waits up to millisecond and returns the number of bytes read (0 on timeout).
+        return 0;
 #elif defined(LINUX)
-        struct timeval val;
-        val.tv_sec = 0;
-        val.tv_usec = millisecond * 1000;
-
-        fd_set readFd;
-        FD_ZERO(&readFd);
-        FD_SET(get_conn(), &readFd);
-        select(get_conn() + 1, &readFd, NULL, NULL, &val);
-
-        if(FD_ISSET(get_conn(), &readFd)) {
-            read(buffer, size);
+        if(get_conn() < 0) {
+            throw CommunicationException("Socket error: not connected");
         }
+
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(millisecond);
+        while(true) {
+            const auto now = std::chrono::steady_clock::now();
+            const auto remain =
+                now < deadline ? std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count() : 0;
+            // select() rejects tv_usec >= 1000000 with EINVAL, so split the timeout into seconds and microseconds.
+            struct timeval val;
+            val.tv_sec = static_cast<time_t>(remain / 1000);
+            val.tv_usec = static_cast<suseconds_t>((remain % 1000) * 1000);
+
+            fd_set readFd;
+            FD_ZERO(&readFd);
+            FD_SET(get_conn(), &readFd);
+            const int result = ::select(get_conn() + 1, &readFd, NULL, NULL, &val);
+            if(result < 0) {
+                if(errno == EINTR) {
+                    continue;
+                }
+                const int32_t errNo = errno;
+                std::string what("Socket select error:");
+                what += error_message(errNo);
+                throw CommunicationException(what);
+            }
+            if(result == 0) {
+                return 0;
+            }
+            if(FD_ISSET(get_conn(), &readFd)) {
+                return read(buffer, size);
+            }
+            return 0;
+        }
+#else
+        return 0;
 #endif
-        return readSize;
     }
 
     auto read(char* buffer, const size_t size, const uint32_t millisecond) -> size_t override
