@@ -27,6 +27,8 @@ SOFTWARE.
 #include "common/communication/serial/BaseSerial.hpp"
 #include "common/Factory.hpp"
 
+#include <chrono>
+
 #if defined(WINDOWS)
     #define WIN32_LEAN_AND_MEAN
     #include <windows.h>
@@ -71,6 +73,8 @@ inline constexpr auto get_default_escape() noexcept
  * On Linux, open() puts the terminal into raw mode (cfmakeraw), so bytes are exchanged unchanged
  * regardless of the previous tty settings of the device.
  *
+ * read() and readline() wait without limit unless set_timeout() is used.
+ *
  * @warning Ensure proper resource management by calling close() before destruction.
  *          The destructor will automatically close open connections.
  */
@@ -80,46 +84,55 @@ class COMMON_LIB_API Uart : public BaseSerial, public Factory<Uart>
 
 public:
     /**
+     * @brief Sets how long read() and readline() wait for data
+     *
+     * @param timeout Limit of one call. 0 (default) or negative: no limit.
+     *
+     * @note A wait cannot be canceled. Use a non-zero timeout if the reading thread must be stoppable.
+     *       To only check for data without waiting, use 1ms.
+     * @note Do not call while read() or readline() is running on another thread.
+     */
+    virtual auto set_timeout(std::chrono::milliseconds timeout) noexcept -> void = 0;
+
+    /**
      * @brief Reads data from the serial port
-     * 
-     * Reads available data from the serial port into the provided buffer.
-     * 
-     * Platform-specific behavior:
-     * - Windows: Reads one byte at a time until no more data is available or buffer is full
-     * - Linux: Returns data left over by readline() first, without accessing the device.
-     *   Otherwise reads up to size bytes in a single system call
-     * 
+     *
+     * Waits for the first byte, then returns what has arrived without waiting for the buffer to fill.
+     * Data left over by readline() is returned first.
+     *
      * @param buffer Pointer to the buffer where read data will be stored
      * @param size Maximum number of bytes to read into the buffer
-     * @return bool True if any bytes were successfully read (readSize > 0), false otherwise
-     * 
-     * @note Returns true even for partial reads.
-     *       Timeout behavior is platform-dependent (50ms base + 10ms per byte on Windows).
-     *       Ensure buffer has sufficient capacity for the requested size.
+     * @return bool True if any bytes were read. False on timeout, read error or disconnection.
+     *
+     * @note Waits without limit by default, see set_timeout(). The wait cannot be canceled.
+     *       On Windows the timeout is checked about every 10ms.
      */
     virtual auto read(char* buffer, size_t size) noexcept -> bool = 0;
 
     /**
      * @brief Reads a line from the serial port
-     * 
-     * Reads data from the serial port until the specified escape sequence is encountered or no more data is available.
-     * 
-     * Platform-specific behavior:
-     * - Windows: Reads one character at a time, matching escape sequence byte-by-byte
-     * - Linux: Reads into 256-byte buffer chunks and processes data to find escape sequence.
-     *   Data received after the escape sequence is kept for the next readline() or read(),
-     *   and discarded by close()
-     * 
+     *
+     * Waits until the escape sequence is received. Data received after it is kept for the next
+     * readline() or read(), and discarded by close().
+     *
      * @param escapeSequence The escape sequence type to terminate the line (NULL_END, LINE_FEED, or CARRIAGE_RETURN)
      *                       Default is platform-dependent: CARRIAGE_RETURN on Windows, LINE_FEED on Linux
-     * @return std::string The received line data including the escape sequence characters
-     * 
-     * @note Returns accumulated data even if escape sequence is not found (partial reads).
-     *       Empty string indicates read failure or closed port.
-     *       The returned string includes the escape sequence characters.
-     *       Timeout behavior is platform-dependent (50ms base + 10ms per byte on Windows).
+     * @return std::string The line including the escape sequence. On timeout, read error or disconnection,
+     *                     the part received so far (may be empty).
+     *
+     * @note The timeout of set_timeout() limits the whole call, not the gap between bytes.
+     *       Waits without limit by default. The wait cannot be canceled.
+     *       On Windows the timeout is checked about every 10ms.
      */
     virtual auto readline(EscapeSequence::type escapeSequence = get_default_escape()) noexcept -> std::string = 0;
+
+    /**
+     * @brief Closes the port and discards data kept by readline()
+     *
+     * @warning Does not cancel read() or readline() waiting on another thread.
+     *          Do not call it while one is waiting.
+     */
+    auto close() -> void override = 0;
 
     /**
      * @brief Writes data to the serial port
@@ -138,6 +151,7 @@ public:
      *       Windows implementation relies on WriteFile() return value.
      *       Ensure buffer remains valid during the entire write operation.
      *       Does not guarantee all bytes are written in a single call.
+     *       Windows: may be delayed while another thread waits in read() or readline().
      */
     virtual auto write(const char* buffer, size_t size) noexcept -> bool = 0;
 

@@ -29,6 +29,8 @@ SOFTWARE.
 #include "common/Logger.hpp"
 
 #include <array>
+#include <chrono>
+#include <cstring>
 
 namespace common::communication::detail::test
 {
@@ -53,6 +55,7 @@ class MockSerialHandler : public SerialHandler
 public:
     MOCK_METHOD(int32_t, Wrapper_Open, (const std::string&, int32_t), (override));
     MOCK_METHOD(void, Wrapper_Close, (int32_t), (override));
+    MOCK_METHOD(int32_t, Wrapper_Poll, (int32_t, int32_t), (override));
     MOCK_METHOD(ssize_t, Wrapper_Read, (int32_t, char*, size_t), (override));
     MOCK_METHOD(bool, Wrapper_Write, (int32_t, const char*, size_t), (override));
 };
@@ -170,20 +173,16 @@ TEST(test_Uart, read_success)
     EXPECT_CALL(*mockHandler, Wrapper_SetCommTimeouts(_, _)).WillOnce(Return(true));
     EXPECT_CALL(*mockHandler, Wrapper_CloseHandle(_)).Times(1);
     EXPECT_CALL(*mockHandler, Wrapper_ReadFile(::testing::_, ::testing::_, ::testing::_, ::testing::_, ::testing::_))
-        .WillRepeatedly(
-            [&input]([[maybe_unused]] HANDLE hFile, LPVOID lpBuffer, [[maybe_unused]] DWORD nNumberOfBytesToWrite,
-                LPDWORD lpNumberOfBytesWritten, [[maybe_unused]] LPOVERLAPPED lpOverlapped) -> bool {
-                static size_t index = 0;
-                if(index == 4) {
-                    *lpNumberOfBytesWritten = 0;
-                    return true;
-                } // timeout: success with no data
-                *reinterpret_cast<char*>(lpBuffer) = input[index++];
-                *lpNumberOfBytesWritten = 1;
-                return true;
-            });
+        .WillOnce([&input]([[maybe_unused]] HANDLE hFile, LPVOID lpBuffer, DWORD nNumberOfBytesToRead,
+                      LPDWORD lpNumberOfBytesRead, [[maybe_unused]] LPOVERLAPPED lpOverlapped) -> bool {
+            const DWORD count = nNumberOfBytesToRead < 4 ? nNumberOfBytesToRead : 4;
+            std::memcpy(lpBuffer, input.data(), count);
+            *lpNumberOfBytesRead = count;
+            return true;
+        });
 #elif defined(LINUX)
     EXPECT_CALL(*mockHandler, Wrapper_Open(_, _)).WillOnce(Return(20));
+    EXPECT_CALL(*mockHandler, Wrapper_Poll(_, _)).WillRepeatedly(Return(1));
     EXPECT_CALL(*mockHandler, Wrapper_Read(_, _, _))
         .WillRepeatedly([&input]([[maybe_unused]] int32_t fd, char* buffer, [[maybe_unused]] size_t size) -> ssize_t {
             ssize_t readSize = 0;
@@ -266,6 +265,7 @@ TEST(test_Uart, readline_success)
             });
 #elif defined(LINUX)
     EXPECT_CALL(*mockHandler, Wrapper_Open(_, _)).WillOnce(Return(20));
+    EXPECT_CALL(*mockHandler, Wrapper_Poll(_, _)).WillRepeatedly(Return(1));
     EXPECT_CALL(*mockHandler, Wrapper_Read(_, _, _))
         .WillRepeatedly([&input]([[maybe_unused]] int32_t fd, [[maybe_unused]] char* buffer,
                             [[maybe_unused]] size_t size) -> ssize_t {
@@ -280,6 +280,7 @@ TEST(test_Uart, readline_success)
 
     UartImpl serial(TEST_SERIAL_PATH, Baudrate::_9600, SERIAL_READ, std::move(mockHandler));
     serial.open();
+    serial.set_timeout(std::chrono::milliseconds(50)); // no terminator in the input
     const std::string result(serial.readline(EscapeSequence::NULL_END));
     serial.close();
 

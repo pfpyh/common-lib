@@ -29,6 +29,15 @@ SOFTWARE.
 #include <cstdio>
 #include <cstdlib>
 
+#if defined(WINDOWS)
+    #include <thread>
+#elif defined(LINUX)
+    #include <poll.h>
+
+    #include <cerrno>
+    #include <climits>
+#endif
+
 namespace common::communication
 {
 namespace detail
@@ -95,6 +104,12 @@ public:
         ::close(fd);
     }
 
+    virtual auto Wrapper_Poll(int32_t fd, int32_t timeoutMs) -> int32_t
+    {
+        pollfd target{fd, POLLIN, 0};
+        return ::poll(&target, 1, timeoutMs);
+    }
+
     virtual auto Wrapper_Read(int32_t fd, char* buffer, size_t size) -> ssize_t
     {
         return ::read(fd, buffer, size);
@@ -116,8 +131,12 @@ private:
 
     std::unique_ptr<SerialHandler> _handler;
     bool _isOpen = false;
+    std::chrono::milliseconds _timeout{0}; // 0 : no limit
+
+    using Clock = std::chrono::steady_clock;
 
 #if defined(WINDOWS)
+    static constexpr DWORD READ_SLICE_MS = 10;
     HANDLE _handle;
 #elif defined(LINUX)
     int32_t _fd;
@@ -141,7 +160,73 @@ public:
         }
     }
 
+private:
+    auto elapsed(const Clock::time_point start) const noexcept -> std::chrono::milliseconds
+    {
+        return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start);
+    }
+
+    auto expired(const Clock::time_point start) const noexcept -> bool
+    {
+        return _timeout.count() > 0 && elapsed(start) >= _timeout;
+    }
+
+#if defined(WINDOWS)
+    // Waits in short slices so that write() on another thread gets in: the handle is not overlapped.
+    // bytesRead 0 : timed out. false : read error.
+    auto receive(char* buffer, DWORD size, DWORD& bytesRead, const Clock::time_point start) noexcept -> bool
+    {
+        while(true) {
+            bytesRead = 0;
+            if(!_handler->Wrapper_ReadFile(_handle, buffer, size, &bytesRead, nullptr)) {
+                return false;
+            }
+            if(bytesRead > 0 || expired(start)) {
+                return true;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    }
+#elif defined(LINUX)
+    // A write-only port never becomes readable, so waiting on it would not return.
+    auto readable() const noexcept -> bool
+    {
+        return _isOpen && ((_mode & SERIAL_READ) == SERIAL_READ || (_mode & SERIAL_WRITE) != SERIAL_WRITE);
+    }
+
+    // Returns the number of bytes read, 0 or less on timeout, read error or disconnection.
+    auto receive(char* buffer, size_t size, const Clock::time_point start) noexcept -> ssize_t
+    {
+        while(true) {
+            int32_t wait = -1; // no limit
+            if(_timeout.count() > 0) {
+                const auto left = (_timeout - elapsed(start)).count();
+                wait = static_cast<int32_t>(left <= 0 ? 0 : (left < INT_MAX ? left : INT_MAX));
+            }
+
+            const int32_t ready = _handler->Wrapper_Poll(_fd, wait);
+            if(ready == 0) {
+                return 0;
+            }
+            if(ready > 0) {
+                const ssize_t readSize = _handler->Wrapper_Read(_fd, buffer, size);
+                if(readSize >= 0 || (errno != EAGAIN && errno != EINTR)) {
+                    return readSize;
+                }
+            }
+            else if(errno != EINTR) {
+                return -1;
+            }
+        }
+    }
+#endif
+
 public:
+    auto set_timeout(std::chrono::milliseconds timeout) noexcept -> void override
+    {
+        _timeout = timeout.count() > 0 ? timeout : std::chrono::milliseconds::zero();
+    }
+
     auto open() -> bool override
     {
         if(_isOpen) {
@@ -193,9 +278,10 @@ public:
         }
 
         COMMTIMEOUTS timeouts = {0};
-        timeouts.ReadIntervalTimeout = 50;
-        timeouts.ReadTotalTimeoutConstant = 50;
-        timeouts.ReadTotalTimeoutMultiplier = 10;
+        // ReadFile returns as soon as something has arrived, or after READ_SLICE_MS
+        timeouts.ReadIntervalTimeout = MAXDWORD;
+        timeouts.ReadTotalTimeoutMultiplier = MAXDWORD;
+        timeouts.ReadTotalTimeoutConstant = READ_SLICE_MS;
         timeouts.WriteTotalTimeoutConstant = 50;
         timeouts.WriteTotalTimeoutMultiplier = 10;
 
@@ -266,26 +352,12 @@ public:
         }
 
 #if defined(WINDOWS)
-        char ch;
-        DWORD bytesRead;
-        size_t readSize = 0;
-        while(true) {
-            if(!_handler->Wrapper_ReadFile(_handle, &ch, 1, &bytesRead, nullptr)) {
-                break;
-            }
-            if(bytesRead == 0) {
-                break;
-            } // timeout: no data
-            {
-                if(readSize < size) {
-                    buffer[readSize++] = ch;
-                }
-                else {
-                    break;
-                } // buffer is full
-            }
+        if(!_isOpen || size == 0) {
+            return false;
         }
-        return (readSize > 0);
+
+        DWORD bytesRead = 0;
+        return receive(buffer, static_cast<DWORD>(size), bytesRead, Clock::now()) && bytesRead > 0;
 #elif defined(LINUX)
         if(!_pending.empty()) {
             const size_t copied = _pending.copy(buffer, size);
@@ -293,8 +365,10 @@ public:
             return (copied > 0);
         }
 
-        int32_t readSize = _handler->Wrapper_Read(_fd, buffer, size);
-        return (readSize > 0);
+        if(!readable() || size == 0) {
+            return false;
+        }
+        return receive(buffer, size, Clock::now()) > 0;
 #endif
     }
 
@@ -318,33 +392,40 @@ public:
         const std::string& end = EndOfLine[static_cast<size_t>(escapeSequence)];
         std::string line;
 #if defined(WINDOWS)
+        if(!_isOpen) {
+            return line;
+        }
+
+        const auto start = Clock::now();
         char ch;
-
-        DWORD bytesRead;
-        while(true) {
-            if(!_handler->Wrapper_ReadFile(_handle, &ch, 1, &bytesRead, nullptr)) {
-                break;
-            }
-            if(bytesRead == 0) {
-                break;
-            } // timeout: no data
-
+        DWORD bytesRead = 0;
+        while(receive(&ch, 1, bytesRead, start) && bytesRead > 0) {
             line += ch;
-            if(ends_with(line, end)) {
+            if(ends_with(line, end) || expired(start)) {
                 break;
             }
         }
 #elif defined(LINUX)
+        if(!readable()) {
+            return line;
+        }
+
+        const auto start = Clock::now();
         char buffer[256];
         bool found = false;
+        bool received = false;
 
         while(!found) {
             if(_pending.empty()) {
-                const ssize_t readSize = _handler->Wrapper_Read(_fd, buffer, sizeof(buffer) - 1);
+                if(received && expired(start)) {
+                    break;
+                }
+                const ssize_t readSize = receive(buffer, sizeof(buffer) - 1, start);
                 if(readSize <= 0) {
                     break;
                 }
                 _pending.assign(buffer, static_cast<size_t>(readSize));
+                received = true;
             }
 
             size_t consumed = 0;
