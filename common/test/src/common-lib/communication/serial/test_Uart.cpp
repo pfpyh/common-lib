@@ -25,6 +25,18 @@ SOFTWARE.
 #include <gtest/gtest.h>
 #include <gmock/gmock.h>
 
+#if defined(LINUX)
+    #include <fcntl.h>
+    #include <poll.h>
+    #include <sys/ioctl.h>
+    #include <termios.h>
+    #include <unistd.h>
+
+    #include <chrono>
+    #include <string>
+    #include <thread>
+#endif
+
 #include "../common/src/communication/serial/Uart.cpp"
 #include "common/Logger.hpp"
 
@@ -353,6 +365,159 @@ TEST(test_Uart, write_without_open)
 
     // then
     ASSERT_DEATH({ serial.write(buffer, sizeof(buffer)); }, "Serial is not opened");
+}
+#endif
+
+TEST(test_Uart, open_nonexistent_port)
+{
+    // given
+    const auto serial = Uart::create("common-lib-no-such-port", Baudrate::_9600, SERIAL_READ | SERIAL_WRITE);
+
+    // when
+    const bool isOpen = serial->open();
+
+    // then
+    ASSERT_FALSE(isOpen);
+}
+
+#if defined(LINUX)
+// Uart::create() connected to a pseudo terminal. The test is the device on the master side.
+class test_UartTerminal : public ::testing::Test
+{
+protected:
+    int32_t _master = -1;
+    int32_t _slave = -1;
+    std::shared_ptr<Uart> _serial;
+
+    void SetUp() override
+    {
+        _master = ::posix_openpt(O_RDWR | O_NOCTTY);
+        ASSERT_NE(_master, -1);
+        ASSERT_EQ(::grantpt(_master), 0);
+        ASSERT_EQ(::unlockpt(_master), 0);
+        const char* path = ::ptsname(_master);
+        ASSERT_NE(path, nullptr);
+
+        // The default terminal settings would translate '\r' into '\n'.
+        _slave = ::open(path, O_RDWR | O_NOCTTY);
+        ASSERT_NE(_slave, -1);
+        termios options{};
+        ASSERT_EQ(::tcgetattr(_slave, &options), 0);
+        ::cfmakeraw(&options);
+        ASSERT_EQ(::tcsetattr(_slave, TCSANOW, &options), 0);
+
+        _serial = Uart::create(path, Baudrate::_9600, SERIAL_READ | SERIAL_WRITE);
+        ASSERT_TRUE(_serial->open());
+    }
+
+    void TearDown() override
+    {
+        if(_serial) {
+            _serial->close();
+        }
+        if(_slave != -1) {
+            ::close(_slave);
+        }
+        if(_master != -1) {
+            ::close(_master);
+        }
+    }
+
+    // Sends from the device and waits until the data can be read from the port.
+    void send(const std::string& data)
+    {
+        ASSERT_EQ(::write(_master, data.data(), data.size()), static_cast<ssize_t>(data.size()));
+
+        int32_t available = 0;
+        for(int32_t retry = 0; retry < 1000; ++retry) {
+            ASSERT_EQ(::ioctl(_slave, FIONREAD, &available), 0);
+            if(available >= static_cast<int32_t>(data.size())) {
+                return;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        FAIL() << "data did not arrive: " << available << " of " << data.size() << " bytes";
+    }
+
+    // Receives at the device up to size bytes written to the port.
+    auto receive(const size_t size) -> std::string
+    {
+        std::string data(size, '\0');
+        size_t received = 0;
+        pollfd target{_master, POLLIN, 0};
+        while(received < size && ::poll(&target, 1, 1000) > 0) {
+            const ssize_t count = ::read(_master, &data[received], size - received);
+            if(count <= 0) {
+                break;
+            }
+            received += static_cast<size_t>(count);
+        }
+        data.resize(received);
+        return data;
+    }
+};
+
+TEST_F(test_UartTerminal, write_to_device)
+{
+    ASSERT_TRUE(_serial->write("ping", 4));
+    ASSERT_EQ(receive(4), "ping");
+}
+
+TEST_F(test_UartTerminal, read_from_device)
+{
+    // given
+    ASSERT_NO_FATAL_FAILURE(send("pong"));
+
+    // when
+    std::array<char, 4> buffer{};
+    const bool success = _serial->read(buffer.data(), buffer.size());
+
+    // then
+    ASSERT_TRUE(success);
+    ASSERT_EQ(std::string(buffer.data(), buffer.size()), "pong");
+}
+
+TEST_F(test_UartTerminal, reopen_after_close)
+{
+    // when
+    _serial->close();
+
+    // then
+    ASSERT_TRUE(_serial->open());
+    ASSERT_TRUE(_serial->write("ping", 4));
+    ASSERT_EQ(receive(4), "ping");
+}
+
+TEST_F(test_UartTerminal, readline_crlf)
+{
+    ASSERT_NO_FATAL_FAILURE(send("line\r\n"));
+    ASSERT_EQ(_serial->readline(EscapeSequence::CARRIAGE_RETURN), "line\r\n");
+}
+
+TEST_F(test_UartTerminal, readline_crlf_after_carriage_return)
+{
+    ASSERT_NO_FATAL_FAILURE(send("line\r\r\n"));
+    ASSERT_EQ(_serial->readline(EscapeSequence::CARRIAGE_RETURN), "line\r\r\n");
+}
+
+TEST_F(test_UartTerminal, readline_crlf_without_terminator)
+{
+    // given
+    ASSERT_NO_FATAL_FAILURE(send("line"));
+
+    // Hanging up the device ends the input, also for a readline that waits for more data.
+    std::thread device([this] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        ::close(_master);
+        _master = -1;
+    });
+
+    // when
+    const auto line = _serial->readline(EscapeSequence::CARRIAGE_RETURN);
+    device.join();
+
+    // then
+    ASSERT_EQ(line, "line");
 }
 #endif
 } // namespace common::communication::detail::test
