@@ -68,6 +68,9 @@ inline constexpr auto get_default_escape() noexcept
  * This class provides a unified interface for serial port communication across different platforms.
  * It abstracts the underlying platform-specific implementation (Windows HANDLE / Linux file descriptor)
  * 
+ * On Linux, open() puts the terminal into raw mode (cfmakeraw), so bytes are exchanged unchanged
+ * regardless of the previous tty settings of the device.
+ *
  * @warning Ensure proper resource management by calling close() before destruction.
  *          The destructor will automatically close open connections.
  */
@@ -83,7 +86,8 @@ public:
      * 
      * Platform-specific behavior:
      * - Windows: Reads one byte at a time until no more data is available or buffer is full
-     * - Linux: Reads up to (size-1) bytes in a single system call
+     * - Linux: Returns data left over by readline() first, without accessing the device.
+     *   Otherwise reads up to size bytes in a single system call
      * 
      * @param buffer Pointer to the buffer where read data will be stored
      * @param size Maximum number of bytes to read into the buffer
@@ -102,7 +106,9 @@ public:
      * 
      * Platform-specific behavior:
      * - Windows: Reads one character at a time, matching escape sequence byte-by-byte
-     * - Linux: Reads into 256-byte buffer chunks and processes data to find escape sequence
+     * - Linux: Reads into 256-byte buffer chunks and processes data to find escape sequence.
+     *   Data received after the escape sequence is kept for the next readline() or read(),
+     *   and discarded by close()
      * 
      * @param escapeSequence The escape sequence type to terminate the line (NULL_END, LINE_FEED, or CARRIAGE_RETURN)
      *                       Default is platform-dependent: CARRIAGE_RETURN on Windows, LINE_FEED on Linux
