@@ -174,33 +174,43 @@ auto TcpTransport::subscribe(communication::onMessage onMessageHandler, communic
     auto self = shared_from_this();
     _socket->connect(
         [self, onMessage = std::move(onMessageHandler), onSubscribed = std::move(onSubscribedHandler)]() mutable {
-            if(self->_state.load() != State::Connecting) {
-                return; // disconnected while connecting
-            }
-            self->_state.store(State::Connected);
-            self->_socket->send(Frame::make(self->_topic, Frame::REGIST));
-            self->_socket->receive(
-                [onMessage = std::move(onMessage), onSubscribed = std::move(onSubscribed)](const Bytes& raw) {
-                    auto frame = Frame::parse(raw);
-                    switch(frame._type) {
-                        case Frame::ACK: // Subscribed
-                            onSubscribed();
-                            break;
-                        case Frame::DATA:
-                            onMessage(frame.payload);
-                            break;
-                        default:
-                            LogError << "undefined message type received";
-                            break;
+            // Serialize the state transition and socket access with disconnect() and publish() on
+            // the transport strand, in the same way as connect().
+            ::asio::post(self->_strand,
+                [self, onMessage = std::move(onMessage), onSubscribed = std::move(onSubscribed)]() mutable {
+                    if(self->_state.load() != State::Connecting || !self->_socket) {
+                        return; // disconnected while connecting
                     }
-                },
-                [](const auto& ec) { LogError << "receive: " << ec; });
+                    self->_state.store(State::Connected);
+                    self->_socket->send(Frame::make(self->_topic, Frame::REGIST));
+                    self->_socket->receive(
+                        [onMessage = std::move(onMessage), onSubscribed = std::move(onSubscribed)](const Bytes& raw) {
+                            auto frame = Frame::parse(raw);
+                            switch(frame._type) {
+                                case Frame::ACK: // Subscribed
+                                    onSubscribed();
+                                    break;
+                                case Frame::DATA:
+                                    onMessage(frame.payload);
+                                    break;
+                                default:
+                                    LogError << "undefined message type received";
+                                    break;
+                            }
+                        },
+                        [](const auto& ec) { LogError << "receive: " << ec; });
+                    self->flushPending();
+                });
         },
         [self](const auto& ec) {
             LogError << "connect: " << ec;
-            if(self->_state.load() == State::Connecting) {
+            ::asio::post(self->_strand, [self]() {
+                if(self->_state.load() != State::Connecting) {
+                    return;
+                }
                 self->_state.store(State::Disconnected);
-            }
+                self->discardPending("connect failed");
+            });
         });
 }
 } // namespace common::asio
