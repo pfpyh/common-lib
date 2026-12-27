@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(common-lib VERSION 0.1.0)
+project(common-lib VERSION 0.1.1)
 
 set(CMAKE_CXX_STANDARD 17)
 
