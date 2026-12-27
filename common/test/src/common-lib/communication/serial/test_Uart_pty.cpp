@@ -32,6 +32,7 @@ SOFTWARE.
     #include <sys/ioctl.h>
 
     #include <array>
+    #include <atomic>
     #include <chrono>
     #include <string>
     #include <thread>
@@ -139,6 +140,7 @@ TEST_F(test_Uart_pty, read_consumes_data_kept_by_readline)
     buffer.fill('\0');
     EXPECT_TRUE(_uart->read(buffer.data(), buffer.size()));
     EXPECT_STREQ(buffer.data(), "o");
+    _uart->set_timeout(std::chrono::milliseconds(50));
     EXPECT_FALSE(_uart->read(buffer.data(), buffer.size()));
 }
 
@@ -152,6 +154,112 @@ TEST_F(test_Uart_pty, close_discards_data_kept_by_readline)
     _uart->close();
 
     ASSERT_TRUE(_uart->open());
+    _uart->set_timeout(std::chrono::milliseconds(50));
+    EXPECT_EQ(_uart->readline(EscapeSequence::LINE_FEED), "");
+}
+
+TEST_F(test_Uart_pty, readline_waits_for_delayed_terminator_by_default)
+{
+    set_raw();
+    ASSERT_TRUE(_uart->open());
+
+    std::thread device([this] {
+        EXPECT_EQ(::write(_master, "ab", 2), 2);
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        EXPECT_EQ(::write(_master, "c\n", 2), 2);
+    });
+
+    EXPECT_EQ(_uart->readline(EscapeSequence::LINE_FEED), "abc\n");
+    device.join();
+}
+
+TEST_F(test_Uart_pty, readline_returns_partial_line_on_timeout)
+{
+    set_raw();
+    ASSERT_TRUE(_uart->open());
+    _uart->set_timeout(std::chrono::milliseconds(100));
+    device_send("ab");
+
+    const auto start = std::chrono::steady_clock::now();
+    EXPECT_EQ(_uart->readline(EscapeSequence::LINE_FEED), "ab");
+    EXPECT_GE(std::chrono::steady_clock::now() - start, std::chrono::milliseconds(100));
+}
+
+TEST_F(test_Uart_pty, readline_timeout_limits_whole_call)
+{
+    set_raw();
+    ASSERT_TRUE(_uart->open());
+    _uart->set_timeout(std::chrono::milliseconds(200));
+
+    // every gap is shorter than the timeout, all of them together are far longer
+    std::atomic<bool> stop{false};
+    std::thread device([this, &stop] {
+        for(int i = 0; i < 100 && !stop; ++i) {
+            EXPECT_EQ(::write(_master, "a", 1), 1);
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+    });
+
+    const auto start = std::chrono::steady_clock::now();
+    const auto line = _uart->readline(EscapeSequence::LINE_FEED);
+    const auto spent = std::chrono::steady_clock::now() - start;
+    stop = true;
+    device.join();
+
+    EXPECT_FALSE(line.empty());
+    EXPECT_LT(spent, std::chrono::milliseconds(1500));
+}
+
+TEST_F(test_Uart_pty, read_waits_for_first_byte_by_default)
+{
+    set_raw();
+    ASSERT_TRUE(_uart->open());
+
+    std::thread device([this] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        EXPECT_EQ(::write(_master, "x", 1), 1);
+    });
+
+    std::array<char, 8> buffer{};
+    EXPECT_TRUE(_uart->read(buffer.data(), buffer.size()));
+    EXPECT_STREQ(buffer.data(), "x");
+    device.join();
+}
+
+TEST_F(test_Uart_pty, read_returns_false_on_timeout)
+{
+    set_raw();
+    ASSERT_TRUE(_uart->open());
+    _uart->set_timeout(std::chrono::milliseconds(100));
+
+    std::array<char, 8> buffer{};
+    const auto start = std::chrono::steady_clock::now();
+    EXPECT_FALSE(_uart->read(buffer.data(), buffer.size()));
+    EXPECT_GE(std::chrono::steady_clock::now() - start, std::chrono::milliseconds(100));
+}
+
+TEST_F(test_Uart_pty, disconnection_ends_wait_without_timeout)
+{
+    set_raw();
+    ASSERT_TRUE(_uart->open());
+
+    std::thread device([this] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        ::close(_master);
+        _master = -1;
+    });
+
+    EXPECT_EQ(_uart->readline(EscapeSequence::LINE_FEED), "");
+    device.join();
+}
+
+TEST_F(test_Uart_pty, write_only_port_does_not_wait)
+{
+    _uart = Uart::create(ptsname(_master), Baudrate::_9600, SERIAL_WRITE);
+    ASSERT_TRUE(_uart->open());
+
+    std::array<char, 8> buffer{};
+    EXPECT_FALSE(_uart->read(buffer.data(), buffer.size()));
     EXPECT_EQ(_uart->readline(EscapeSequence::LINE_FEED), "");
 }
 
