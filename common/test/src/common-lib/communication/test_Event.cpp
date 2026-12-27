@@ -212,6 +212,52 @@ TEST_F(test_Event, publish_before_connect)
     ASSERT_EQ(future.wait_for(kWaitTimeout), std::future_status::ready);
 }
 
+// COMMO-88: a publish issued right after regist(), while the connection is still
+// in progress, is buffered and delivered once connected instead of being dropped.
+TEST_F(test_Event, publish_after_regist_before_connected)
+{
+    // given: a subscriber already registered on the topic
+    auto promise = std::make_shared<std::promise<DataType>>();
+    auto future = promise->get_future();
+    auto subscribed = std::make_shared<std::promise<void>>();
+
+    auto consumer = EventSubscriber<DataType>::create(conn, static_cast<uint16_t>(10));
+    consumer->subscribe(
+        [promise](const DataType& data) { promise->set_value(data); }, [subscribed]() { subscribed->set_value(); });
+    ASSERT_EQ(subscribed->get_future().wait_for(kWaitTimeout), std::future_status::ready);
+
+    // when: publish immediately after regist(), before the connection completes
+    auto provider = EventPublisher<DataType>::create(conn, static_cast<uint16_t>(10));
+    provider->regist();
+    provider->publish(DataType());
+
+    // then
+    ASSERT_EQ(future.wait_for(kWaitTimeout), std::future_status::ready);
+}
+
+// COMMO-88: publishes after unregist() are still silently dropped (the queue only covers connecting).
+TEST_F(test_Event, publish_after_unregist_is_dropped)
+{
+    // given: a subscriber already registered on the topic
+    auto recvCount = std::make_shared<std::atomic<int>>(0);
+    auto subscribed = std::make_shared<std::promise<void>>();
+
+    auto consumer = EventSubscriber<DataType>::create(conn, static_cast<uint16_t>(10));
+    consumer->subscribe(
+        [recvCount](const DataType&) { recvCount->fetch_add(1); }, [subscribed]() { subscribed->set_value(); });
+    ASSERT_EQ(subscribed->get_future().wait_for(kWaitTimeout), std::future_status::ready);
+
+    // when: regist() then unregist(), then publish
+    auto provider = EventPublisher<DataType>::create(conn, static_cast<uint16_t>(10));
+    provider->regist();
+    provider->unregist();
+    ASSERT_NO_THROW(provider->publish(DataType()));
+
+    // then: nothing is delivered
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    ASSERT_EQ(recvCount->load(), 0);
+}
+
 TEST_F(test_Event, double_regist)
 {
     // given

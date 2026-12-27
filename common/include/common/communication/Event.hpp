@@ -61,16 +61,20 @@ public:
 
 public:
     /// @brief Connects to the broker and makes the publisher ready to send.
+    /// @note Publishes issued before the connection completes are buffered and delivered once connected.
     /// @note Aborts in STRICT_MODE if already connected.
     auto regist() -> void;
 
     /// @brief Disconnects from the broker.
+    /// @note Buffered publishes are discarded.
     auto unregist() -> void;
 
     /**
      * @brief Serializes @p data and sends it as a DATA frame.
      * @param data Event data to publish.
-     * @note Silently dropped if called before regist(). This is allowed even in STRICT_MODE.
+     * @note Silently dropped if called before regist() or after unregist(). Publishes issued after
+     *       regist() while the connection is still in progress are buffered and sent once connected.
+     *       This is allowed even in STRICT_MODE.
      */
     auto publish(const DataType& data) -> void;
 
@@ -105,8 +109,9 @@ public:
     /**
      * @brief Connects to the broker, registers on the topic, and installs event handlers.
      * @param onEventHandler Invoked on every DATA frame received for the subscribed topic.
-     * @param onSubscribedHandler Optional. Invoked once the broker sends an ACK, ensuring
-     *                            subsequent publishes will be delivered. Defaults to nullptr.
+     * @param onSubscribedHandler Optional. Invoked once the broker sends an ACK, meaning the
+     *                            subscription is registered and publishes routed to the topic
+     *                            will reach this subscriber. Defaults to nullptr.
      * @note Aborts in STRICT_MODE if already connected.
      */
     auto subscribe(std::function<void(const DataType& data)> onEventHandler,
