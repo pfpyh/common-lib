@@ -33,6 +33,11 @@ namespace common::communication
 {
 namespace detail
 {
+static auto ends_with(const std::string& line, const std::string& end) noexcept -> bool
+{
+    return line.size() >= end.size() && line.compare(line.size() - end.size(), end.size(), end) == 0;
+}
+
 class SerialHandler
 {
 public:
@@ -116,6 +121,7 @@ private:
     HANDLE _handle;
 #elif defined(LINUX)
     int32_t _fd;
+    std::string _pending; // received after the terminator of the last readline()
 #endif
 
 public:
@@ -227,6 +233,7 @@ public:
         options.c_cflag &= ~CSTOPB;
         options.c_cflag &= ~CSIZE;
         options.c_cflag |= CS8;
+        cfmakeraw(&options); // exchange bytes as they are: no line editing, echo or CR/LF translation
 
         tcsetattr(_fd, TCSANOW, &options);
 
@@ -242,6 +249,7 @@ public:
             _handler->Wrapper_CloseHandle(_handle);
 #elif defined(LINUX)
             _handler->Wrapper_Close(_fd);
+            _pending.clear();
 #endif
             _isOpen = false;
         }
@@ -279,6 +287,12 @@ public:
         }
         return (readSize > 0);
 #elif defined(LINUX)
+        if(!_pending.empty()) {
+            const size_t copied = _pending.copy(buffer, size);
+            _pending.erase(0, copied);
+            return (copied > 0);
+        }
+
         int32_t readSize = _handler->Wrapper_Read(_fd, buffer, size);
         return (readSize > 0);
 #endif
@@ -305,7 +319,6 @@ public:
         std::string line;
 #if defined(WINDOWS)
         char ch;
-        size_t endIdx = 0;
 
         DWORD bytesRead;
         while(true) {
@@ -315,73 +328,31 @@ public:
             if(bytesRead == 0) {
                 break;
             } // timeout: no data
-            {
-                if(endIdx < end.length() && ch == end[endIdx]) {
-                    ++endIdx;
-                    line += ch;
-                    if(endIdx == end.length()) {
-                        break;
-                    }
-                }
-                else {
-                    if(endIdx > 0) {
-                        for(size_t i = 0; i < endIdx; ++i) {
-                            line += end[i];
-                        }
-                        endIdx = 0;
 
-                        if(ch == end[0]) {
-                            endIdx = 1;
-                        }
-                        else {
-                            line += ch;
-                        }
-                    }
-                    else {
-                        line += ch;
-                    }
-                }
+            line += ch;
+            if(ends_with(line, end)) {
+                break;
             }
         }
 #elif defined(LINUX)
         char buffer[256];
-        size_t endIdx = 0;
+        bool found = false;
 
-        while(true) {
-            const int32_t readSize = _handler->Wrapper_Read(_fd, buffer, sizeof(buffer) - 1);
-            if(readSize > 0) {
-                for(int32_t i = 0; i < readSize; ++i) {
-                    char ch = buffer[i];
-                    if(endIdx < end.length() && ch == end[endIdx]) {
-                        ++endIdx;
-                        line += ch;
-                        if(endIdx == end.length()) {
-                            return line;
-                        }
-                    }
-                    else {
-                        if(endIdx > 0) {
-                            for(size_t j = 0; j < endIdx; ++j) {
-                                line += end[j];
-                            }
-                            endIdx = 0;
-
-                            if(ch == end[0]) {
-                                endIdx = 1;
-                            }
-                            else {
-                                line += ch;
-                            }
-                        }
-                        else {
-                            line += ch;
-                        }
-                    }
+        while(!found) {
+            if(_pending.empty()) {
+                const ssize_t readSize = _handler->Wrapper_Read(_fd, buffer, sizeof(buffer) - 1);
+                if(readSize <= 0) {
+                    break;
                 }
+                _pending.assign(buffer, static_cast<size_t>(readSize));
             }
-            else {
-                break;
+
+            size_t consumed = 0;
+            while(consumed < _pending.size() && !found) {
+                line += _pending[consumed++];
+                found = ends_with(line, end);
             }
+            _pending.erase(0, consumed);
         }
 #endif
         return line;
