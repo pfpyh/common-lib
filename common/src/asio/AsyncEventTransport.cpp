@@ -38,19 +38,35 @@ auto TcpTransport::connect() -> void
         return;
     }
     _socket = AsyncTcpSocket::create(_conn);
+    _state.store(State::Connecting);
 
     auto self = shared_from_this();
     _socket->connect(
         [self]() {
             LogDebug << "connected to broker";
-            self->_connected.store(true);
+            ::asio::post(self->_strand, [self]() {
+                if(self->_state.load() != State::Connecting) {
+                    return; // disconnected while connecting
+                }
+                self->_state.store(State::Connected);
+                self->flushPending();
+            });
         },
-        [](const auto& ec) { LogError << "connect: " << ec; });
+        [self](const auto& ec) {
+            LogError << "connect: " << ec;
+            ::asio::post(self->_strand, [self]() {
+                if(self->_state.load() != State::Connecting) {
+                    return;
+                }
+                self->_state.store(State::Disconnected);
+                self->discardPending("connect failed");
+            });
+        });
 }
 
 auto TcpTransport::connected() -> bool
 {
-    return _connected.load();
+    return _state.load() == State::Connected;
 }
 
 auto TcpTransport::disconnect() -> void
@@ -58,13 +74,14 @@ auto TcpTransport::disconnect() -> void
     using namespace common::communication;
 
     ::asio::post(_strand, [self = shared_from_this()]() {
+        self->_state.store(State::Disconnected);
+        self->discardPending("disconnect");
         if(!self->_socket) {
             return;
         }
 
         self->_socket->disconnect();
         self->_socket.reset();
-        self->_connected.store(false);
     });
 }
 
@@ -72,19 +89,71 @@ auto TcpTransport::publish(const Bytes& payload) -> void
 {
     using namespace common::communication;
 
+    // Decide at call time so a publish issued before connect() (or after disconnect() has completed)
+    // is dropped instead of being queued by a later connect().
+    if(_state.load() == State::Disconnected) {
+        LogDebug << "event is not connected";
+        return;
+    }
+
     auto self = shared_from_this();
     ::asio::post(_strand, [self, payload]() {
-        if(!self->_connected.load()) {
-            LogDebug << "event is not connected";
-            return;
+        switch(self->_state.load()) {
+            case State::Connected:
+                self->sendData(payload);
+                return;
+            case State::Connecting:
+                if(self->_pendingPublishes.size() >= kMaxPendingPublishes) {
+                    LogWarn << "pending publish queue is full (" << kMaxPendingPublishes << "), dropping event: topic "
+                            << self->_topic;
+                    return;
+                }
+                self->_pendingPublishes.push_back(payload);
+                return;
+            case State::Disconnected:
+                break;
         }
-
-        self->_socket->send(Frame::make(self->_topic, Frame::DATA, payload), nullptr, [](const auto& ec) {
-            if(ec) {
-                LogError << "send error: " << ec;
-            }
-        });
+        LogDebug << "event is not connected";
     });
+}
+
+auto TcpTransport::sendData(const Bytes& payload) -> void
+{
+    using namespace common::communication;
+
+    if(!_socket) {
+        LogDebug << "event is not connected";
+        return;
+    }
+
+    _socket->send(Frame::make(_topic, Frame::DATA, payload), nullptr, [](const auto& ec) {
+        if(ec) {
+            LogError << "send error: " << ec;
+        }
+    });
+}
+
+auto TcpTransport::flushPending() -> void
+{
+    auto pending = std::move(_pendingPublishes);
+    _pendingPublishes.clear();
+    if(pending.empty()) {
+        return;
+    }
+    LogDebug << "flushing " << pending.size() << " pending publish(es) to broker";
+    for(const auto& payload : pending) {
+        sendData(payload);
+    }
+}
+
+auto TcpTransport::discardPending(const char* reason) -> void
+{
+    if(_pendingPublishes.empty()) {
+        return;
+    }
+    const auto count = _pendingPublishes.size();
+    _pendingPublishes.clear();
+    LogWarn << "discarded " << count << " pending publish(es) (" << reason << "): topic " << _topic;
 }
 
 auto TcpTransport::subscribe(communication::onMessage onMessageHandler, communication::onSubscribed onSubscribedHandler)
@@ -100,29 +169,48 @@ auto TcpTransport::subscribe(communication::onMessage onMessageHandler, communic
         return;
     }
     _socket = AsyncTcpSocket::create(_conn);
+    _state.store(State::Connecting);
 
     auto self = shared_from_this();
     _socket->connect(
         [self, onMessage = std::move(onMessageHandler), onSubscribed = std::move(onSubscribedHandler)]() mutable {
-            self->_connected.store(true);
-            self->_socket->send(Frame::make(self->_topic, Frame::REGIST));
-            self->_socket->receive(
-                [onMessage = std::move(onMessage), onSubscribed = std::move(onSubscribed)](const Bytes& raw) {
-                    auto frame = Frame::parse(raw);
-                    switch(frame._type) {
-                        case Frame::ACK: // Subscribed
-                            onSubscribed();
-                            break;
-                        case Frame::DATA:
-                            onMessage(frame.payload);
-                            break;
-                        default:
-                            LogError << "undefined message type received";
-                            break;
+            // Serialize the state transition and socket access with disconnect() and publish() on
+            // the transport strand, in the same way as connect().
+            ::asio::post(self->_strand,
+                [self, onMessage = std::move(onMessage), onSubscribed = std::move(onSubscribed)]() mutable {
+                    if(self->_state.load() != State::Connecting || !self->_socket) {
+                        return; // disconnected while connecting
                     }
-                },
-                [](const auto& ec) { LogError << "receive: " << ec; });
+                    self->_state.store(State::Connected);
+                    self->_socket->send(Frame::make(self->_topic, Frame::REGIST));
+                    self->_socket->receive(
+                        [onMessage = std::move(onMessage), onSubscribed = std::move(onSubscribed)](const Bytes& raw) {
+                            auto frame = Frame::parse(raw);
+                            switch(frame._type) {
+                                case Frame::ACK: // Subscribed
+                                    onSubscribed();
+                                    break;
+                                case Frame::DATA:
+                                    onMessage(frame.payload);
+                                    break;
+                                default:
+                                    LogError << "undefined message type received";
+                                    break;
+                            }
+                        },
+                        [](const auto& ec) { LogError << "receive: " << ec; });
+                    self->flushPending();
+                });
         },
-        [](const auto& ec) { LogError << "connect: " << ec; });
+        [self](const auto& ec) {
+            LogError << "connect: " << ec;
+            ::asio::post(self->_strand, [self]() {
+                if(self->_state.load() != State::Connecting) {
+                    return;
+                }
+                self->_state.store(State::Disconnected);
+                self->discardPending("connect failed");
+            });
+        });
 }
 } // namespace common::asio
