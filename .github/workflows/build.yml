@@ -197,13 +197,14 @@ jobs:
         run: |
           sh .github/scripts/ctest-flaky-retry.sh build/ --output-on-failure --timeout 60 --schedule-random -j2
 
-  # clang-tidy static analysis. Report only: gate is deferred, so failures never
-  # fail the workflow (continue-on-error) and this job is not a required check.
+  # clang-tidy static analysis. Blocking required gate (COMMO-90): warnings are
+  # errors (.clang-tidy WarningsAsErrors) and the clang-tidy step propagates a
+  # non-zero exit through the tee pipe (pipefail), so a failure fails the job.
+  # Required status check on main and release/* (ruleset protected_branch).
   clang-tidy-linux-amd64-job:
     needs: build-linux-amd64-job
     runs-on: linux-amd64
     timeout-minutes: 30
-    continue-on-error: true
     container:
       image: ghcr.io/pfpyh/dev-linux-amd64:latest
       credentials:
@@ -222,7 +223,9 @@ jobs:
           cmake -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON .
           cmake --build build -j2
       - name: clang-tidy
+        shell: bash
         run: |
+          set -euo pipefail
           if ! command -v clang-tidy >/dev/null 2>&1; then
             echo "::warning::clang-tidy is not installed in the build image"
             exit 1
