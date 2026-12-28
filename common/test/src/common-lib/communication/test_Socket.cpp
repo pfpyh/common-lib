@@ -257,6 +257,16 @@ TEST(test_Socket, invalid_address_throws)
     EXPECT_EQ(client->get_socket(), -1);
 }
 
+TEST(test_Socket, client_open_without_listener_throws)
+{
+    // findFreeTcpPort() releases the port, so nothing listens on it.
+    auto client = Socket::create(SocketType::CLIENT);
+    client->prepare("127.0.0.1", test_util::findFreeTcpPort());
+
+    EXPECT_THROW(client->open(), CommunicationException);
+    EXPECT_EQ(client->get_socket(), -1);
+}
+
 TEST(test_Socket, server_binds_to_given_address)
 {
     auto pair = connectPair();
