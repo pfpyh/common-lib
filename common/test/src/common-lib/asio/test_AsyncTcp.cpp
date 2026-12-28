@@ -29,6 +29,7 @@ SOFTWARE.
 #include "common/Logger.hpp"
 
 #include "test_Port.hpp"
+#include "test_StdoutCapture.hpp"
 
 #include <asio/connect.hpp>
 #include <asio/ip/tcp.hpp>
@@ -586,6 +587,67 @@ TEST_F(test_AsyncTcp, concurrent_sends_do_not_interleave_frames)
     for(int t = 1; t <= threadCount; ++t) {
         EXPECT_EQ(counts[t], perThread);
     }
+
+    listener->stop();
+}
+
+// COMMO-96: a bind failure (port already in use) must not escape the
+// noexcept listen() as an exception (std::terminate). The error is
+// reported with LogError and the listener stays not accepting.
+TEST_F(test_AsyncTcp, listen_bind_failure_reports_error_and_stays_stopped)
+{
+    const auto port = test_util::findFreeTcpPort();
+    const auto endpoint = ::asio::ip::tcp::endpoint(::asio::ip::make_address("127.0.0.1"), port);
+
+    // Occupy the port without SO_REUSEADDR so the listener's bind fails.
+    ::asio::ip::tcp::acceptor blocker(IOContext::get_instance()->get_context(), endpoint, false);
+
+    auto acceptCount = std::make_shared<std::atomic<int>>(0);
+    auto listener = AsyncTcpListener::create(makeConn(port));
+
+    test_util::StdoutCapture capture;
+    listener->listen([acceptCount](std::shared_ptr<AsyncTcpSocket>) { acceptCount->fetch_add(1); });
+    const auto log = capture.stop();
+
+    EXPECT_NE(log.find("AsyncTcp listen failed"), std::string::npos) << log;
+    EXPECT_NE(log.find(std::to_string(port)), std::string::npos) << log;
+    EXPECT_EQ(acceptCount->load(), 0);
+
+    // The failed listener holds no acceptor: once the blocker releases
+    // the port, connecting to it is refused.
+    ::asio::error_code closeEc;
+    blocker.close(closeEc);
+
+    auto connectCount = std::make_shared<std::atomic<int>>(0);
+    auto errorCount = std::make_shared<std::atomic<int>>(0);
+    auto clientSocket = AsyncTcpSocket::create(makeConn(port));
+    clientSocket->connect(
+        [connectCount]() { connectCount->fetch_add(1); }, [errorCount](const auto&) { errorCount->fetch_add(1); });
+
+    EXPECT_TRUE(waitUntil([errorCount]() { return errorCount->load() == 1; }));
+    EXPECT_EQ(connectCount->load(), 0);
+    EXPECT_EQ(acceptCount->load(), 0);
+
+    listener->stop();
+}
+
+// COMMO-96: an invalid listen address is reported the same way (no
+// exception from the noexcept listen()) and the listener stays stopped.
+TEST_F(test_AsyncTcp, listen_invalid_address_reports_error_and_stays_stopped)
+{
+    auto conn = makeConn(test_util::findFreeTcpPort());
+    conn._address = "not-an-ip-address";
+
+    auto acceptCount = std::make_shared<std::atomic<int>>(0);
+    auto listener = AsyncTcpListener::create(conn);
+
+    test_util::StdoutCapture capture;
+    listener->listen([acceptCount](std::shared_ptr<AsyncTcpSocket>) { acceptCount->fetch_add(1); });
+    const auto log = capture.stop();
+
+    EXPECT_NE(log.find("AsyncTcp listen failed"), std::string::npos) << log;
+    EXPECT_NE(log.find("not-an-ip-address"), std::string::npos) << log;
+    EXPECT_EQ(acceptCount->load(), 0);
 
     listener->stop();
 }

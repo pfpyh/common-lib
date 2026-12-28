@@ -11,6 +11,7 @@
 #include <atomic>
 #include <cstring>
 #include <deque>
+#include <exception>
 
 namespace common::asio
 {
@@ -132,7 +133,14 @@ public:
             }
 
             if(self->_socket.is_open()) {
-                self->_socket.close();
+                // close(ec): this handler also runs from the noexcept
+                // destructor (through disconnect()), so a close error must
+                // be logged instead of thrown. The error_code overload
+                // returns the code as well; the condition uses that value.
+                ::asio::error_code ec;
+                if(self->_socket.close(ec)) {
+                    LogError << "AsyncSocket disconnect close error: " << ec.message();
+                }
             }
             self->_connected.store(false);
 
@@ -371,18 +379,55 @@ public:
 public:
     auto listen(onAccept onAcceptHandler) noexcept -> void override
     {
-        auto address = ::asio::ip::make_address(_conn._address);
-        auto endpoint = ::asio::ip::tcp::endpoint(address, static_cast<::asio::ip::port_type>(_conn._port));
+        // listen() is noexcept: ordinary failures come back through ec and
+        // are logged with LogError, leaving the listener not accepting. The
+        // catch-all guards against exceptions asio can still raise
+        // internally (for example from the reactor), so nothing escapes and
+        // calls std::terminate.
+        try {
+            ::asio::error_code ec;
+            const auto address = ::asio::ip::make_address(_conn._address, ec);
+            if(ec) {
+                LogError << "AsyncTcp listen failed: invalid address '" << _conn._address << "': " << ec.message();
+                _acceptor.reset();
+                return;
+            }
+            const auto endpoint = ::asio::ip::tcp::endpoint(address, static_cast<::asio::ip::port_type>(_conn._port));
 
-        // Bind synchronously on the caller thread so the port accepts
-        // (or refuses) connections as soon as listen() returns. No
-        // handler can be running yet, so this does not race the strand;
-        // listen() must not be called concurrently with stop().
-        _generation.fetch_add(1);
-        _stopped.store(false);
-        _acceptor = std::make_unique<::asio::ip::tcp::acceptor>(IOContext::get_instance()->get_context(), endpoint);
-        _acceptor->set_option(::asio::ip::tcp::acceptor::reuse_address(true));
-        listening(std::move(onAcceptHandler));
+            // Bind synchronously on the caller thread so the port accepts
+            // (or refuses) connections as soon as listen() returns. No
+            // handler can be running yet, so this does not race the strand;
+            // listen() must not be called concurrently with stop().
+            _generation.fetch_add(1);
+            _stopped.store(false);
+
+            // Same steps as the throwing acceptor(context, endpoint)
+            // constructor (reuse_address is enabled before bind), but with
+            // the error_code overloads, which return the error code and also
+            // set ec. The || chain stops at the first failing step.
+            auto acceptor = std::make_unique<::asio::ip::tcp::acceptor>(IOContext::get_instance()->get_context());
+            const bool failed =
+                static_cast<bool>(acceptor->open(endpoint.protocol(), ec)) ||
+                static_cast<bool>(acceptor->set_option(::asio::ip::tcp::acceptor::reuse_address(true), ec)) ||
+                static_cast<bool>(acceptor->bind(endpoint, ec)) ||
+                static_cast<bool>(acceptor->listen(::asio::socket_base::max_listen_connections, ec));
+            if(failed) {
+                LogError << "AsyncTcp listen failed on " << _conn._address << ':' << _conn._port << ": "
+                         << ec.message();
+                _acceptor.reset();
+                return;
+            }
+            _acceptor = std::move(acceptor);
+            listening(std::move(onAcceptHandler));
+        }
+        catch(const std::exception& e) {
+            LogError << "AsyncTcp listen failed on " << _conn._address << ':' << _conn._port << ": " << e.what();
+            _acceptor.reset();
+        }
+        catch(...) {
+            LogError << "AsyncTcp listen failed on " << _conn._address << ':' << _conn._port << ": unknown exception";
+            _acceptor.reset();
+        }
     }
 
     auto stop() noexcept -> void override
@@ -399,7 +444,12 @@ public:
                 return;
             }
             if(self->_acceptor && self->_acceptor->is_open()) {
-                self->_acceptor->close();
+                // close(ec): stop() is noexcept and also runs from the
+                // noexcept destructor, so a close error is logged.
+                ::asio::error_code ec;
+                if(self->_acceptor->close(ec)) {
+                    LogError << "AsyncTcp acceptor close error: " << ec.message();
+                }
             }
         });
     }
