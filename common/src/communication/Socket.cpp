@@ -25,7 +25,8 @@ SOFTWARE.
 #include "common/communication/Socket.hpp"
 #include "common/Exception.hpp"
 
-#include <cstring>
+#include <chrono>
+#include <climits>
 #include <string>
 
 #if defined(WIN32)
@@ -34,11 +35,13 @@ SOFTWARE.
     #pragma comment(lib, "ws2_32.lib")
 #elif defined(LINUX)
     #include <unistd.h>
+    #include <poll.h>
     #include <sys/socket.h>
-    #include <sys/select.h>
+    #include <sys/types.h>
     #include <netinet/in.h>
     #include <arpa/inet.h>
     #include <cerrno>
+    #include <cstring>
 #endif
 
 namespace common::communication
@@ -47,12 +50,40 @@ namespace detail
 {
 namespace
 {
-auto error_message(const int32_t errNo) noexcept -> std::string
+// Windows INVALID_SOCKET also converts to this value.
+constexpr int32_t INVALID_FD = -1;
+
+auto last_error() noexcept -> int32_t
 {
 #if defined(WIN32)
-    char buffer[128] = {};
-    strerror_s(buffer, sizeof(buffer), errNo);
-    return std::string(buffer);
+    return WSAGetLastError();
+#else
+    return errno;
+#endif
+}
+
+auto is_interrupted(const int32_t errNo) noexcept -> bool
+{
+#if defined(WIN32)
+    return errNo == WSAEINTR;
+#else
+    return errNo == EINTR;
+#endif
+}
+
+auto error_message(const int32_t errNo) -> std::string
+{
+#if defined(WIN32)
+    char buffer[256] = {};
+    DWORD length = FormatMessageA(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nullptr,
+        static_cast<DWORD>(errNo), 0, buffer, static_cast<DWORD>(sizeof(buffer)), nullptr);
+    while(length > 0 && (buffer[length - 1] == '\r' || buffer[length - 1] == '\n' || buffer[length - 1] == ' ')) {
+        --length;
+    }
+    if(length == 0) {
+        return std::string("error code ") + std::to_string(errNo);
+    }
+    return std::string(buffer, length);
 #elif defined(LINUX)
     char buffer[128] = {};
     #if defined(_GNU_SOURCE)
@@ -64,27 +95,94 @@ auto error_message(const int32_t errNo) noexcept -> std::string
     return std::string(buffer);
     #endif
 #else
-    return std::string();
+    return std::to_string(errNo);
 #endif
+}
+
+[[noreturn]] auto throw_error(const std::string& what, const int32_t errNo) -> void
+{
+    throw CommunicationException(what + ": " + error_message(errNo));
+}
+
+#if defined(WIN32)
+// recv()/send() take an int length.
+auto to_length(const size_t size) noexcept -> int
+{
+    return size > static_cast<size_t>(INT_MAX) ? INT_MAX : static_cast<int>(size);
+}
+#endif
+
+// Returns false if nothing became readable within the timeout.
+auto wait_readable(const int32_t fd, const uint32_t millisecond) -> bool
+{
+    using Clock = std::chrono::steady_clock;
+    const auto deadline = Clock::now() + std::chrono::milliseconds(millisecond);
+
+    while(true) {
+        const auto now = Clock::now();
+        const auto remain = now < deadline ? std::chrono::ceil<std::chrono::milliseconds>(deadline - now).count() : 0;
+
+#if defined(WIN32)
+        fd_set readFd;
+        FD_ZERO(&readFd);
+        FD_SET(static_cast<SOCKET>(fd), &readFd);
+
+        timeval val;
+        val.tv_sec = static_cast<long>(remain / 1000);
+        val.tv_usec = static_cast<long>((remain % 1000) * 1000);
+
+        const int result = ::select(0, &readFd, nullptr, nullptr, &val);
+#elif defined(LINUX)
+        // poll() instead of select(): no FD_SETSIZE limit on the fd value.
+        pollfd pollFd{fd, POLLIN, 0};
+        const int result = ::poll(&pollFd, 1, remain > INT_MAX ? INT_MAX : static_cast<int>(remain));
+#endif
+
+        if(result > 0) {
+            return true;
+        }
+        if(result < 0) {
+            const int32_t errNo = last_error();
+            if(!is_interrupted(errNo)) {
+                throw_error("Socket wait error", errNo);
+            }
+        }
+        if(Clock::now() >= deadline) {
+            return false;
+        }
+    }
+}
+
+auto close_fd(const int32_t fd) noexcept -> void
+{
+#if defined(WIN32)
+    closesocket(static_cast<SOCKET>(fd));
+#elif defined(LINUX)
+    ::close(fd);
+#endif
+}
+
+auto parse_address(const std::string& address, in_addr& out) noexcept -> bool
+{
+    return inet_pton(AF_INET, address.c_str(), &out) == 1;
 }
 } // namespace
 
 class DetailSocket : public Socket
 {
 private:
-    int32_t _fd = -1;   // server's fd
-    int32_t _conn = -1; // if server, client's fd. otherwise server's fd
+    int32_t _fd = INVALID_FD;   // server's fd
+    int32_t _conn = INVALID_FD; // if server, client's fd. otherwise server's fd
     int32_t _port = -1;
     std::string _address;
+#if defined(WIN32)
+    bool _wsaStarted = false;
+#endif
 
 protected:
     auto get_socket() noexcept -> int32_t override
     {
         return _fd;
-    }
-    auto set_socket(int32_t fd) -> void
-    {
-        _fd = fd;
     }
     auto get_conn() const -> int32_t
     {
@@ -98,71 +196,88 @@ protected:
     {
         return _port;
     }
-    auto set_port(int32_t port) -> void
-    {
-        _port = port;
-    }
     auto get_address() const -> const std::string&
     {
         return _address;
     }
-    auto set_address(const std::string& address) -> void
+    auto require_conn() const -> void
     {
-        _address = address;
+        if(_conn == INVALID_FD) {
+            throw CommunicationException("Socket error: not connected");
+        }
     }
 
 public:
     auto prepare(const std::string& address, const int32_t port) -> void override
     {
-        set_address(address);
-        set_port(port);
+        // Release what a previous prepare() acquired.
+        close();
+
+        _address = address;
+        _port = port;
 
 #if defined(WIN32)
         WSADATA wsaData;
-        if(WSAStartup(MAKEWORD(2, 2), &wsaData) != 0) {
-            throw CommunicationException();
+        const int result = WSAStartup(MAKEWORD(2, 2), &wsaData);
+        if(result != 0) {
+            throw_error("Socket WSAStartup error", result);
         }
+        _wsaStarted = true;
 #endif
 
-        set_socket(static_cast<int32_t>(socket(AF_INET, SOCK_STREAM, 0)));
-        if(get_socket() == 0) {
-            const int32_t errNo = errno;
-            std::string what("Socket error:");
-            what += error_message(errNo);
+        _fd = static_cast<int32_t>(socket(AF_INET, SOCK_STREAM, 0));
+        if(_fd < 0) {
+            const int32_t errNo = last_error();
             close();
-            throw CommunicationException();
+            throw_error("Socket create error", errNo);
         }
     }
 
     auto close() -> void override
     {
+        if(_conn != INVALID_FD && _conn != _fd) {
+            close_fd(_conn);
+        }
+        _conn = INVALID_FD;
+
+        if(_fd != INVALID_FD) {
+            close_fd(_fd);
+            _fd = INVALID_FD;
+        }
+
 #if defined(WIN32)
-        closesocket(get_socket());
-        WSACleanup();
-#elif defined(LINUX)
-        ::close(get_socket());
+        if(_wsaStarted) {
+            WSACleanup();
+            _wsaStarted = false;
+        }
 #endif
     }
 
     auto read(void* buffer, const size_t size) -> size_t override
     {
-        size_t readSize = 0;
+        require_conn();
+        if(size == 0) {
+            return 0;
+        }
+
+        while(true) {
 #if defined(WIN32)
-        if((readSize = recv(get_conn(), reinterpret_cast<char*>(buffer), static_cast<int>(size), 0)) == 0) {
-            const int32_t errNo = errno;
-            std::string what("Socket error:");
-            what += error_message(errNo);
-            throw CommunicationException(what);
-        }
+            const int result = ::recv(static_cast<SOCKET>(_conn), static_cast<char*>(buffer), to_length(size), 0);
 #elif defined(LINUX)
-        if((readSize = ::read(get_conn(), buffer, size)) == 0) {
-            const int32_t errNo = errno;
-            std::string what("Socket error:");
-            what += error_message(errNo);
-            throw CommunicationException(what);
-        }
+            const ssize_t result = ::recv(_conn, buffer, size, 0);
 #endif
-        return readSize;
+            if(result > 0) {
+                return static_cast<size_t>(result);
+            }
+            if(result == 0) {
+                throw CommunicationException("Socket read error: connection closed by peer");
+            }
+
+            const int32_t errNo = last_error();
+            if(!is_interrupted(errNo)) {
+                throw_error("Socket read error", errNo);
+            }
+        }
     }
 
     auto read(char* buffer, const size_t size) -> size_t override
@@ -170,27 +285,13 @@ public:
         return read(reinterpret_cast<void*>(buffer), size);
     }
 
-    auto read([[maybe_unused]] void* buffer, [[maybe_unused]] const size_t size,
-        [[maybe_unused]] const uint32_t millisecond) -> size_t override
+    auto read(void* buffer, const size_t size, const uint32_t millisecond) -> size_t override
     {
-        size_t readSize = 0;
-#if defined(WIN32)
-
-#elif defined(LINUX)
-        struct timeval val;
-        val.tv_sec = 0;
-        val.tv_usec = millisecond * 1000;
-
-        fd_set readFd;
-        FD_ZERO(&readFd);
-        FD_SET(get_conn(), &readFd);
-        select(get_conn() + 1, &readFd, NULL, NULL, &val);
-
-        if(FD_ISSET(get_conn(), &readFd)) {
-            read(buffer, size);
+        require_conn();
+        if(!wait_readable(_conn, millisecond)) {
+            return 0;
         }
-#endif
-        return readSize;
+        return read(buffer, size);
     }
 
     auto read(char* buffer, const size_t size, const uint32_t millisecond) -> size_t override
@@ -200,21 +301,26 @@ public:
 
     auto send(void* buffer, const size_t size) -> void override
     {
+        require_conn();
+
+        const char* data = static_cast<const char*>(buffer);
+        size_t sentSize = 0;
+        while(sentSize < size) {
 #if defined(WIN32)
-        if(::send(get_conn(), reinterpret_cast<char*>(buffer), static_cast<int>(size), 0) < 0) {
-            const int32_t errNo = errno;
-            std::string what("Socket error:");
-            what += error_message(errNo);
-            throw CommunicationException(what);
-        }
+            const int result = ::send(static_cast<SOCKET>(_conn), data + sentSize, to_length(size - sentSize), 0);
 #elif defined(LINUX)
-        if(::send(get_conn(), buffer, size, 0) < 0) {
-            const int32_t errNo = errno;
-            std::string what("Socket error:");
-            what += error_message(errNo);
-            throw CommunicationException(what);
-        }
+            // MSG_NOSIGNAL: report a closed peer as EPIPE instead of raising SIGPIPE.
+            const ssize_t result = ::send(_conn, data + sentSize, size - sentSize, MSG_NOSIGNAL);
 #endif
+            if(result < 0) {
+                const int32_t errNo = last_error();
+                if(is_interrupted(errNo)) {
+                    continue;
+                }
+                throw_error("Socket send error", errNo);
+            }
+            sentSize += static_cast<size_t>(result);
+        }
     }
 
     auto send(const char* buffer, const size_t size) -> void override
@@ -231,56 +337,54 @@ public:
 public:
     auto open() -> void override
     {
-        sockaddr_in addrIn;
+        sockaddr_in addrIn{};
         addrIn.sin_family = AF_INET;
-        addrIn.sin_addr.s_addr = INADDR_ANY;
         addrIn.sin_port = htons(static_cast<uint16_t>(get_port()));
+
+        if(get_address().empty()) {
+            addrIn.sin_addr.s_addr = htonl(INADDR_ANY);
+        }
+        else if(!parse_address(get_address(), addrIn.sin_addr)) {
+            close();
+            throw CommunicationException("Server address error: invalid IPv4 address '" + get_address() + "'");
+        }
 
 #if defined(LINUX)
         int32_t opt = 1;
-        if(::setsockopt(get_socket(), SOL_SOCKET, SO_REUSEADDR | SO_REUSEPORT, &opt, sizeof(opt)) < 0) {
-            const int32_t errNo = errno;
-            std::string what("Socket setsockopt error: ");
-            what += error_message(errNo);
-            close();
-            throw CommunicationException(what);
+        if(::setsockopt(get_socket(), SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt)) < 0) {
+            fail("Socket setsockopt error");
         }
 #endif
 
         if(::bind(get_socket(), reinterpret_cast<sockaddr*>(&addrIn), sizeof(addrIn)) < 0) {
-            const int32_t errNo = errno;
-            std::string what("Server bind error: ");
-            what += error_message(errNo);
-            close();
-            throw CommunicationException(what);
+            fail("Server bind error");
         }
 
-#if defined(WIN32)
-        if(::listen(get_socket(), SOMAXCONN) < 0)
-#elif defined(LINUX)
-        if(::listen(get_socket(), SOMAXCONN) < 0)
-#endif
-        {
-            const int32_t errNo = errno;
-            std::string what("Server listen error: ");
-            what += error_message(errNo);
-            close();
-            throw CommunicationException(what);
+        if(::listen(get_socket(), SOMAXCONN) < 0) {
+            fail("Server listen error");
         }
 
-#if defined(WIN32)
-        int32_t addrLen = sizeof(addrIn);
-#elif defined(LINUX)
-        socklen_t addrLen = sizeof(addrIn);
-#endif
-        set_conn(static_cast<int32_t>(accept(get_socket(), reinterpret_cast<sockaddr*>(&addrIn), &addrLen)));
-        if(get_conn() < 0) {
-            const int32_t errNo = errno;
-            std::string what("Server accept error: ");
-            what += error_message(errNo);
-            close();
-            throw CommunicationException(what);
+        while(true) {
+            const auto conn = static_cast<int32_t>(::accept(get_socket(), nullptr, nullptr));
+            if(conn >= 0) {
+                set_conn(conn);
+                return;
+            }
+
+            const int32_t errNo = last_error();
+            if(!is_interrupted(errNo)) {
+                close();
+                throw_error("Server accept error", errNo);
+            }
         }
+    }
+
+private:
+    [[noreturn]] auto fail(const char* what) -> void
+    {
+        const int32_t errNo = last_error();
+        close();
+        throw_error(what, errNo);
     }
 };
 
@@ -292,36 +396,21 @@ public:
 public:
     auto open() -> void override
     {
-#if defined(WIN32)
-        sockaddr_in addrIn;
-        addrIn.sin_family = AF_INET;
-        if(inet_pton(AF_INET, get_address().c_str(), &addrIn.sin_addr) <= 0) {
-            addrIn.sin_addr.s_addr = INADDR_NONE;
-        }
-        addrIn.sin_port = htons(static_cast<uint16_t>(get_port()));
-#elif defined(LINUX)
-        sockaddr_in addrIn;
+        sockaddr_in addrIn{};
         addrIn.sin_family = AF_INET;
         addrIn.sin_port = htons(static_cast<uint16_t>(get_port()));
 
-        if(inet_pton(AF_INET, get_address().c_str(), &addrIn.sin_addr) <= 0) {
-            const int32_t errNo = errno;
-            std::string what("Client inet_pton error:");
-            what += error_message(errNo);
-            throw CommunicationException(what);
+        if(!parse_address(get_address(), addrIn.sin_addr)) {
+            close();
+            throw CommunicationException("Client address error: invalid IPv4 address '" + get_address() + "'");
         }
-#endif
 
         if(connect(get_socket(), reinterpret_cast<sockaddr*>(&addrIn), sizeof(addrIn)) < 0) {
-            const int32_t errNo = errno;
-            std::string what("Client connect error:");
-            what += error_message(errNo);
+            const int32_t errNo = last_error();
             close();
-            throw CommunicationException(what);
+            throw_error("Client connect error", errNo);
         }
-        else {
-            set_conn(get_socket());
-        }
+        set_conn(get_socket());
     }
 };
 } // namespace detail
