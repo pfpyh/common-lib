@@ -95,6 +95,8 @@ public:
  * 
  * @note Some common-lib features (e.g., threading::Thread) internally manage Resource tracking.
  * 
+ * @note Resource is non-copyable and non-movable; it owns a tracking registration for one resource.
+ * 
  * @tparam ResourceType The type of resource to manage.
  */
 template <typename ResourceType>
@@ -102,12 +104,20 @@ class Resource : public base::BaseResource
 {
 private:
     std::weak_ptr<ResourceType> _resource;
+    std::shared_ptr<ResourceManager> _manager;
+    bool _tracked{false};
 
 public:
+    Resource() noexcept = default;
     ~Resource() noexcept
     {
         release();
     }
+
+    Resource(const Resource&) = delete;
+    Resource& operator=(const Resource&) = delete;
+    Resource(Resource&&) = delete;
+    Resource& operator=(Resource&&) = delete;
 
 public:
     /**
@@ -123,22 +133,35 @@ public:
     /**
      * @brief Registers a resource for tracking and management.
      * 
+     * Captures the ResourceManager handle at this point so that release() and the
+     * destructor never call the static accessor again (static destruction order safety).
+     * 
      * @param resource Shared pointer to the resource to track.
      */
     auto track(std::shared_ptr<ResourceType> resource) noexcept -> void
     {
+        if(!_manager) {
+            _manager = ResourceManager::get_instance();
+        }
         _resource = resource;
-        ResourceManager::get_instance()->track(this);
+        _manager->track(this);
+        _tracked = true;
     }
 
     /**
      * @brief Releases the resource and unregisters it from tracking.
      * 
+     * Idempotent: repeated calls (explicit release plus the destructor) unregister
+     * from the manager only once.
+     * 
      * Called automatically on destruction.
      */
     auto release() noexcept -> void
     {
-        ResourceManager::get_instance()->release(this);
+        if(_tracked) {
+            _manager->release(this);
+            _tracked = false;
+        }
         _resource.reset();
     }
 };

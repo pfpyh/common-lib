@@ -33,12 +33,32 @@ SOFTWARE.
 #include <thread>
 #include <exception>
 #include <memory>
-#include <shared_mutex>
+#include <mutex>
+#include <vector>
+
+#if defined(LINUX)
+    #include <unistd.h>
+    #include <sys/syscall.h>
+#endif
 
 namespace common::threading
 {
 namespace detail
 {
+namespace
+{
+auto current_native_tid() noexcept -> uint64_t
+{
+#if defined(WIN32)
+    return static_cast<uint64_t>(GetCurrentThreadId());
+#elif defined(LINUX)
+    return static_cast<uint64_t>(::syscall(SYS_gettid));
+#else
+    return 0;
+#endif
+}
+} // namespace
+
 class TimerDetail final : public Timer, public std::enable_shared_from_this<TimerDetail>
 {
 private:
@@ -60,34 +80,59 @@ public:
     auto stop() noexcept -> void override;
     auto status() noexcept -> bool override;
     auto wait_until_stop() -> void;
+
+private:
+    auto is_worker_thread() const noexcept -> bool;
 };
 
 class TimerManager : public Singleton<TimerManager>
 {
 private:
-    std::shared_mutex _lock;
-    std::vector<std::shared_ptr<TimerDetail>> _timers;
+    std::mutex _lock;
+    std::vector<std::weak_ptr<TimerDetail>> _timers;
     std::atomic<bool> _shutingdown{false};
 
 public:
+    ~TimerManager() noexcept
+    {
+        // Static destruction must not wait for or join timer workers. The registry
+        // holds only weak_ptr observers, so clearing it never destroys a TimerDetail
+        // that is still owned by a running timer.
+        std::lock_guard<std::mutex> scopedLock(_lock);
+        _timers.clear();
+    }
+
     auto regist(std::shared_ptr<TimerDetail> timer) -> void
     {
         if(_shutingdown.load()) {
             return;
         }
 
-        std::lock_guard<std::shared_mutex> scopedLock(_lock);
+        std::lock_guard<std::mutex> scopedLock(_lock);
+        _timers.erase(std::remove_if(_timers.begin(), _timers.end(),
+                          [](const std::weak_ptr<TimerDetail>& t) { return t.expired(); }),
+            _timers.end());
         _timers.push_back(timer);
     }
 
-    auto unregist(std::shared_ptr<TimerDetail> timer) -> void
+    auto unregist(const TimerDetail* identity) -> void
     {
-        if(!_lock.try_lock()) {
+        if(nullptr == identity) {
             return;
         }
-        std::lock_guard<std::shared_mutex> scopedLock(_lock, std::adopt_lock);
+
+        // Compare control blocks through weak_from_this() instead of locking the
+        // observer: no strong reference is created, so a worker never becomes the
+        // last owner of its own TimerDetail.
+        const std::weak_ptr<const TimerDetail> target = identity->weak_from_this();
+        std::lock_guard<std::mutex> scopedLock(_lock);
         _timers.erase(std::remove_if(_timers.begin(), _timers.end(),
-                          [&](const std::shared_ptr<TimerDetail>& t) { return t == timer || !t->status(); }),
+                          [&target](const std::weak_ptr<TimerDetail>& t) {
+                              if(t.expired()) {
+                                  return true;
+                              }
+                              return !t.owner_before(target) && !target.owner_before(t);
+                          }),
             _timers.end());
     }
 
@@ -95,13 +140,23 @@ public:
     {
         _shutingdown.store(true);
 
-        std::lock_guard<std::shared_mutex> scopedLock(_lock);
-        for(auto timer : _timers) {
+        std::vector<std::shared_ptr<TimerDetail>> active;
+        {
+            std::lock_guard<std::mutex> scopedLock(_lock);
+            for(const auto& timer : _timers) {
+                if(auto locked = timer.lock()) {
+                    active.push_back(std::move(locked));
+                }
+            }
+            _timers.clear();
+        }
+
+        // Stop outside the lock: a worker calls unregist() before it sets its
+        // promise, so waiting while holding the registry lock would deadlock.
+        for(auto& timer : active) {
             timer->stop();
             timer->wait_until_stop();
         }
-
-        _timers.clear();
     }
 };
 
@@ -112,10 +167,27 @@ TimerDetail::TimerDetail(Function&& func, Interval interval, bool async /* = fal
 TimerDetail::~TimerDetail() noexcept
 {
     stop();
+
+    // An async timer has no user handle: its last owner is the worker lambda, so
+    // this destructor can run on the worker thread itself. Never wait for or join
+    // the calling worker in that case.
+    if(is_worker_thread()) {
+        return;
+    }
+
     wait_until_stop();
     if(_thread && !_async) {
         _thread->join();
-    };
+    }
+}
+
+auto TimerDetail::is_worker_thread() const noexcept -> bool
+{
+    if(!_thread) {
+        return false;
+    }
+    const uint64_t tid = _thread->get_tid();
+    return 0 != tid && tid == current_native_tid();
 }
 
 auto TimerDetail::start() -> std::future<void>
@@ -127,8 +199,18 @@ auto TimerDetail::start() -> std::future<void>
     std::shared_ptr<std::promise<void>> timerPromise = std::make_shared<std::promise<void>>();
     std::future<void> timerFuture = timerPromise->get_future();
 
+    // Capture the manager handle at start time so the worker never calls the
+    // static accessor again while shutting down. An async timer has no user
+    // handle, so the worker lambda also keeps the TimerDetail alive and releases
+    // it after the thread promise has been signalled (see ~TimerDetail guard).
+    auto manager = TimerManager::get_instance();
+    std::shared_ptr<TimerDetail> self;
+    if(_async) {
+        self = shared_from_this();
+    }
+
     _thread = Thread::create();
-    _future = _thread->start([this, timerPromise]() {
+    _future = _thread->start([this, timerPromise, manager, self]() {
         {
             std::unique_lock<std::mutex> lock(_lock);
             _cv.wait_for(lock, _interval, [this]() { return !_running.load(); });
@@ -142,8 +224,8 @@ auto TimerDetail::start() -> std::future<void>
             std::unique_lock<std::mutex> lock(_lock);
             _cv.wait_for(lock, _interval, [this]() { return !_running.load(); });
         }
+        manager->unregist(this);
         timerPromise->set_value();
-        detail::TimerManager::get_instance()->unregist(shared_from_this());
     });
     if(_async) {
         _thread->detach();
