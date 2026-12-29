@@ -154,6 +154,11 @@ public:
      * Sets the running flag to false, finalizes every work queue first so all
      * waiting workers are woken before any one worker is joined, then waits for
      * all worker threads to complete their current tasks and terminate.
+     * After the workers have joined, every task still left in the queues (queued before
+     * stop() but never picked up by a worker) is discarded so its future becomes ready
+     * with std::future_errc::broken_promise immediately, without waiting for the
+     * TaskExecutor to be destroyed (COMMO-101). A task a worker already took is always
+     * executed to completion.
      * Idempotent: repeated or concurrent calls are safe and only join once.
      */
     auto stop() noexcept -> void
@@ -175,6 +180,14 @@ public:
             std::get<0>(worker).wait();
         }
         _workers.clear();
+
+        // Every queue is closed and all workers have exited, so nothing can pop or enqueue
+        // anymore. Discard the tasks that were queued before finalize() but never picked up
+        // (COMMO-101): destroying them makes their futures ready with broken_promise right
+        // away instead of waiting for this TaskExecutor to be destroyed.
+        for(auto& queue : _queues) {
+            queue->clear();
+        }
     }
 };
 } // namespace common::threading

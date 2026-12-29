@@ -311,12 +311,15 @@ TEST(test_TaskExecutor, ConcurrentLoadAndStop)
         for(auto& loader : loaders) {
             loader.join();
         }
-        executor.reset();
 
         int32_t completed = 0;
         int32_t broken = 0;
         for(int32_t loader = 0; loader < loaderCount; ++loader) {
             for(auto& future : futures[loader]) {
+                // Every future must already be resolved while the executor is still alive
+                // (COMMO-101): a task left in a queue by stop() is cleared and resolves with
+                // broken_promise, so no future may wait for the TaskExecutor to be destroyed.
+                ASSERT_EQ(future.wait_for(std::chrono::milliseconds(0)), std::future_status::ready);
                 try {
                     ASSERT_EQ(future.get(), loader);
                     ++completed;
@@ -327,7 +330,73 @@ TEST(test_TaskExecutor, ConcurrentLoadAndStop)
                 }
             }
         }
+        executor.reset();
         EXPECT_GT(completed + broken, 0);
     }
+}
+
+TEST(test_TaskExecutor, StopClearsQueuedTasksAndBreaksPromises)
+{
+    // given: a single worker is occupied by a gated task, so a second task stays queued.
+    auto executor = TaskExecutor::create(1);
+    std::promise<void> entered;
+    auto enteredFuture = entered.get_future();
+    std::promise<void> gate;
+    auto gateFuture = gate.get_future().share();
+    std::atomic<bool> blockingExecuted{false};
+
+    auto blocking = executor->load<void>([&entered, gateFuture, &blockingExecuted]() {
+        blockingExecuted.store(true);
+        entered.set_value();
+        gateFuture.wait();
+    });
+    ASSERT_EQ(enteredFuture.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+
+    std::atomic<bool> queuedExecuted{false};
+    auto queued = executor->load<int32_t>([&queuedExecuted]() {
+        queuedExecuted.store(true);
+        return 7;
+    });
+
+    // when: stop() runs while the worker is still busy; once the gate opens the worker sees
+    // running == false and leaves its loop without picking up the queued task.
+    std::thread stopper([&executor]() { executor->stop(); });
+
+    // A push that lands after finalize() is rejected immediately with broken_promise, and the
+    // occupied worker cannot execute anything, so a ready probe future proves that stop() has
+    // already set running to false and closed every queue.
+    bool closed = false;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while(std::chrono::steady_clock::now() < deadline) {
+        if(executor->load<int32_t>([]() { return 0; }).wait_for(std::chrono::milliseconds(0)) ==
+            std::future_status::ready) {
+            closed = true;
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+
+    gate.set_value();
+    stopper.join();
+
+    // then: the task the worker had already taken ran to completion.
+    ASSERT_TRUE(closed) << "stop() did not close the queues before the deadline";
+    ASSERT_EQ(blocking.wait_for(std::chrono::seconds(1)), std::future_status::ready);
+    EXPECT_TRUE(blockingExecuted.load());
+    EXPECT_NO_THROW(blocking.get());
+
+    // The executor is still alive (no reset()), yet the leftover task never ran and its
+    // future is already resolved with broken_promise.
+    ASSERT_EQ(queued.wait_for(std::chrono::milliseconds(0)), std::future_status::ready);
+    bool brokenPromise = false;
+    try {
+        (void)queued.get();
+    }
+    catch(const std::future_error& e) {
+        brokenPromise = (e.code() == std::make_error_code(std::future_errc::broken_promise));
+    }
+    EXPECT_TRUE(brokenPromise);
+    EXPECT_FALSE(queuedExecuted.load());
+    EXPECT_TRUE(blockingExecuted.load());
 }
 } // namespace common::threading::test

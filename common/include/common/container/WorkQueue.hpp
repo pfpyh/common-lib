@@ -46,6 +46,12 @@ namespace common
  * enqueued, is never executed, and the returned future becomes ready with
  * std::future_errc::broken_promise. Tasks already queued are still returned by
  * pop() (drain); pop() returns nullptr only when no task remains.
+ *
+ * Leftover cleanup (COMMO-101): clear() discards tasks that are still queued
+ * without executing them, so their futures become ready with
+ * std::future_errc::broken_promise. It is kept separate from finalize() so the
+ * drain behaviour of a closed queue is preserved. TaskExecutor::stop() calls
+ * clear() after all workers have been joined.
  */
 class WorkQueue
 {
@@ -107,6 +113,10 @@ public:
      * immediate and no longer depends on running, because _closed is part of the wait
      * predicate and is set under _lock (this closes the lost-wakeup window between the
      * predicate check and entering the wait).
+     *
+     * Note (COMMO-101): running is only a wait predicate. Changing it to false alone does
+     * not wake a thread already blocked in pop() (there is no notify), so finalize() is
+     * the canonical wake-up path for shutdown; a new push() also wakes one waiter.
      */
     auto pop(const std::atomic<bool>& running) -> std::function<void()>
     {
@@ -184,6 +194,31 @@ public:
             _closed = true;
         }
         _cv.notify_all();
+    }
+
+    /**
+     * @brief Discards every task currently queued without executing it
+     *
+     * Drops all tasks waiting in the queue. A dropped task never runs, and destroying its
+     * packaged_task makes the associated future ready with std::future_errc::broken_promise.
+     * Thread-safe and idempotent: an empty queue is left unchanged. clear() does not reopen
+     * the queue or change the closed state, so a closed queue stays closed and push() keeps
+     * rejecting new tasks with broken_promise.
+     *
+     * Intended for shutdown cleanup after the consumers of the queue have stopped, for
+     * example TaskExecutor::stop(), which calls clear() once all worker threads are joined
+     * so no worker can take a task at the same time. Clearing a queue that still has active
+     * consumers is safe but drops tasks they have not popped yet.
+     */
+    auto clear() -> void
+    {
+        std::deque<std::function<void()>> discarded;
+        {
+            std::lock_guard<std::mutex> lock(_lock);
+            discarded.swap(_tasks);
+        }
+        // discarded is destroyed here, outside _lock: breaking the promises may run user
+        // code (captured object destructors), which must not happen while holding the lock.
     }
 };
 } // namespace common

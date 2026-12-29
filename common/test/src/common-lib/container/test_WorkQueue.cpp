@@ -8,6 +8,23 @@
 
 namespace common::test
 {
+namespace
+{
+auto isBrokenPromise(std::future<int>& future) -> bool
+{
+    if(future.wait_for(std::chrono::seconds(1)) != std::future_status::ready) {
+        return false;
+    }
+    try {
+        (void)future.get();
+    }
+    catch(const std::future_error& e) {
+        return e.code() == std::make_error_code(std::future_errc::broken_promise);
+    }
+    return false;
+}
+} // namespace
+
 TEST(test_WorkQueue, pop_returns_null_after_finalize_while_running)
 {
     // given: the queue is already closed before pop() starts, with running still true.
@@ -120,5 +137,66 @@ TEST(test_WorkQueue, push_after_finalize_is_not_enqueued_and_breaks_promise)
     }
     EXPECT_TRUE(brokenPromise);
     EXPECT_FALSE(executed.load());
+}
+
+TEST(test_WorkQueue, clear_discards_queued_tasks_and_breaks_promises)
+{
+    // given: two tasks queued before the queue is closed
+    WorkQueue queue;
+    std::atomic<bool> running{true};
+    std::atomic<bool> executed{false};
+    auto first = queue.push<int>([&executed]() {
+        executed.store(true);
+        return 1;
+    });
+    auto second = queue.push<int>([&executed]() {
+        executed.store(true);
+        return 2;
+    });
+    queue.finalize();
+
+    // when: clear() discards the tasks that were still queued at close.
+    queue.clear();
+    queue.clear(); // idempotent
+
+    // then: the queue is empty, pop() returns nullptr, and both futures are ready with
+    // broken_promise because the destroyed packaged_tasks can no longer set a value.
+    EXPECT_EQ(queue.size(), 0u);
+    EXPECT_FALSE(static_cast<bool>(queue.pop(running)));
+    EXPECT_TRUE(isBrokenPromise(first));
+    EXPECT_TRUE(isBrokenPromise(second));
+    EXPECT_FALSE(executed.load());
+
+    // clear() does not reopen the queue: pushes are still rejected after it.
+    auto late = queue.push<int>([]() { return 3; });
+    EXPECT_TRUE(isBrokenPromise(late));
+}
+
+TEST(test_WorkQueue, clear_on_open_queue_drops_pending_tasks_and_keeps_queue_usable)
+{
+    // given
+    WorkQueue queue;
+    std::atomic<bool> running{true};
+    std::atomic<bool> executed{false};
+    auto pending = queue.push<int>([&executed]() {
+        executed.store(true);
+        return 4;
+    });
+
+    // when: clear() drops the queued task even though the queue is not closed.
+    queue.clear();
+
+    // then: the dropped task never runs and its future is broken, while the open queue
+    // still accepts and returns new tasks.
+    EXPECT_EQ(queue.size(), 0u);
+    EXPECT_TRUE(isBrokenPromise(pending));
+    EXPECT_FALSE(executed.load());
+
+    auto next = queue.push<int>([]() { return 5; });
+    auto task = queue.pop(running);
+    ASSERT_TRUE(static_cast<bool>(task));
+    task();
+    ASSERT_EQ(next.wait_for(std::chrono::seconds(1)), std::future_status::ready);
+    EXPECT_EQ(next.get(), 5);
 }
 } // namespace common::test
