@@ -30,6 +30,7 @@ SOFTWARE.
 #include <array>
 #include <chrono>
 #include <climits>
+#include <future>
 #include <thread>
 
 namespace common::threading::test
@@ -213,5 +214,120 @@ TEST(test_TaskExecutor, WorkStealing)
     ASSERT_GE(activeThreads, 3);
 
     executor->stop();
+}
+
+TEST(test_TaskExecutor, StopIsIdempotent)
+{
+    // given
+    auto executor = TaskExecutor::create(4);
+    auto future = executor->load<int32_t>([]() { return 10; });
+    ASSERT_EQ(future.wait_for(std::chrono::seconds(3)), std::future_status::ready);
+    ASSERT_EQ(future.get(), 10);
+
+    // when / then: repeated stop() calls must be safe and return without touching cleared workers.
+    executor->stop();
+    executor->stop();
+    executor->stop();
+
+    SUCCEED();
+}
+
+TEST(test_TaskExecutor, LoadAfterStopIsNotExecutedAndBreaksPromise)
+{
+    // given
+    auto executor = TaskExecutor::create(4);
+    executor->stop();
+    std::atomic<bool> executed{false};
+
+    // when: load() after stop() keeps noexcept and returns a future without running the task.
+    auto future = executor->load<int32_t>([&executed]() {
+        executed.store(true);
+        return 1;
+    });
+
+    // then
+    ASSERT_EQ(future.wait_for(std::chrono::seconds(1)), std::future_status::ready);
+    bool brokenPromise = false;
+    try {
+        (void)future.get();
+    }
+    catch(const std::future_error& e) {
+        brokenPromise = (e.code() == std::make_error_code(std::future_errc::broken_promise));
+    }
+    EXPECT_TRUE(brokenPromise);
+    EXPECT_FALSE(executed.load());
+}
+
+TEST(test_TaskExecutor, RepeatedCreateAndStop)
+{
+    constexpr int32_t iterations = 50;
+    for(int32_t i = 0; i < iterations; ++i) {
+        auto executor = TaskExecutor::create(4);
+        auto future = executor->load<int32_t>([i]() { return i; });
+        ASSERT_EQ(future.wait_for(std::chrono::seconds(5)), std::future_status::ready) << "iteration " << i;
+        ASSERT_EQ(future.get(), i) << "iteration " << i;
+        executor->stop();
+        executor->stop();
+    }
+}
+
+TEST(test_TaskExecutor, StopImmediatelyAfterCreate)
+{
+    // Targets the race where stop() runs before the workers reach pop(): every worker
+    // must still observe the closed queue and exit (previously a lost wake-up could hang).
+    constexpr int32_t iterations = 100;
+    for(int32_t i = 0; i < iterations; ++i) {
+        auto executor = TaskExecutor::create(8);
+        executor->stop();
+    }
+    SUCCEED();
+}
+
+TEST(test_TaskExecutor, ConcurrentLoadAndStop)
+{
+    constexpr int32_t iterations = 5;
+    constexpr int32_t loaderCount = 4;
+    static constexpr int32_t maxPushesPerLoader = 1000;
+
+    for(int32_t iteration = 0; iteration < iterations; ++iteration) {
+        auto executor = TaskExecutor::create(4);
+        std::atomic<bool> stopLoading{false};
+        std::array<std::vector<std::future<int32_t>>, loaderCount> futures;
+        std::vector<std::thread> loaders;
+        loaders.reserve(loaderCount);
+
+        for(int32_t loader = 0; loader < loaderCount; ++loader) {
+            loaders.emplace_back([&executor, &stopLoading, loader, &futures]() {
+                auto& ownFutures = futures[loader];
+                for(int32_t i = 0; i < maxPushesPerLoader && !stopLoading.load(); ++i) {
+                    ownFutures.push_back(executor->load<int32_t>([loader]() { return loader; }));
+                }
+            });
+        }
+
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        executor->stop();
+        stopLoading.store(true);
+        for(auto& loader : loaders) {
+            loader.join();
+        }
+        executor.reset();
+
+        int32_t completed = 0;
+        int32_t broken = 0;
+        for(int32_t loader = 0; loader < loaderCount; ++loader) {
+            for(auto& future : futures[loader]) {
+                try {
+                    ASSERT_EQ(future.get(), loader);
+                    ++completed;
+                }
+                catch(const std::future_error& e) {
+                    ASSERT_EQ(e.code(), std::make_error_code(std::future_errc::broken_promise));
+                    ++broken;
+                }
+            }
+        }
+        EXPECT_GT(completed + broken, 0);
+    }
 }
 } // namespace common::threading::test
