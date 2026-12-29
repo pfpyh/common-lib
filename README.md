@@ -71,6 +71,12 @@ cmake --build build --target coverage
 
 Results are available at `build/coverage/html/index.html`.
 
+CI compares line and function coverage with `.github/coverage-baseline.txt`
+(job `coverage-ratchet-linux-amd64-job`) and fails on a drop of 1.0 percentage
+point or more. Branch coverage is reported but not gated. To update the baseline,
+copy the covered/total counts from `summary.txt` in the `coverage-data` artifact
+of a CI run on the development base, and change the file through a PR.
+
 ## License
 
 See [LICENSE](LICENSE) for details.

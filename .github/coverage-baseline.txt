@@ -1,0 +1,6 @@
+# Coverage baseline for the ratchet (.github/scripts/coverage-ratchet.sh).
+# format: <metric> <covered> <total>
+# source: coverage-data artifact of CI run 52283310446 on release/0.1.1 (ee21fa1), COMMO-89
+# branch coverage is recorded by CI as a trend only and has no baseline here.
+lines 1573 1897
+functions 457 549

@@ -57,7 +57,8 @@ jobs:
           mkdir build
           cmake -B build -DENABLE_COVERAGE=ON -DCMAKE_BUILD_TYPE=Debug
           cmake --build build -t coverage -j2
-      # Stage 1 of COMMO-63: record only, no gate. A failure here must not fail the job.
+      # Record only; the gate is coverage-ratchet-linux-amd64-job below, which reads
+      # summary.txt. A failure here must not fail this job.
       - name: Summary
         run: |
           if lcov --summary build/coverage/coverage_filtered.info --branch-coverage \
@@ -79,7 +80,7 @@ jobs:
           name: coverage-report
           path: build/coverage/html/
           retention-days: 7
-      # Kept as a separate small artifact so a later ratchet can use it as a baseline (COMMO-63).
+      # Small separate artifact, read by the ratchet job.
       - name: Upload coverage data
         if: always()
         uses: actions/upload-artifact@v4
@@ -90,6 +91,31 @@ jobs:
             build/coverage/summary.txt
           if-no-files-found: warn
           retention-days: 30
+
+  # Coverage ratchet (COMMO-89): fails when line or function coverage is 1.0%p or
+  # more below .github/coverage-baseline.txt. Branch coverage is not gated.
+  # Kept out of coverage-linux-amd64-job on purpose: that job is a required status
+  # check, and making the ratchet blocking is a separate Supervisor decision.
+  coverage-ratchet-linux-amd64-job:
+    needs: coverage-linux-amd64-job
+    runs-on: linux-amd64
+    timeout-minutes: 5
+    container:
+      image: ghcr.io/pfpyh/dev-linux-amd64:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+
+    steps:
+      - name: fetch
+        uses: actions/checkout@v5
+      - name: Download coverage data
+        uses: actions/download-artifact@v4
+        with:
+          name: coverage-data
+          path: coverage-data
+      - name: Ratchet
+        run: sh .github/scripts/coverage-ratchet.sh .github/coverage-baseline.txt coverage-data/summary.txt
 
   sanitizer-asan-linux-amd64-job:
     needs: build-linux-amd64-job
