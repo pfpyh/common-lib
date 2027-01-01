@@ -73,6 +73,10 @@ public:
      * Enables SO_REUSEADDR so that the port can be reused immediately after
      * the previous owner releases it.
      *
+     * @note open() is noexcept: if the socket cannot be opened or bound
+     *       (for example, the port is already in use), the error is logged
+     *       with LogError and the socket is left closed; no exception is
+     *       thrown.
      * @note Must be called before receive() or send().
      * @note Calling open() more than once on the same socket is undefined
      *       behaviour; close() first if re-binding is required.
@@ -84,7 +88,8 @@ public:
      *
      * The close is posted to the internal strand and takes effect
      * asynchronously; releasing the last shared_ptr instead closes the
-     * socket synchronously in the destructor. Any in-flight
+     * socket synchronously in the destructor. A close error is logged with
+     * LogError (close() is noexcept). Any in-flight
      * async_receive_from or async_send_to handlers will complete with
      * asio::error::operation_aborted. The receive loop terminates
      * silently on that error.

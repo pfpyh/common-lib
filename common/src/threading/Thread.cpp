@@ -260,7 +260,7 @@ public:
         return _priority;
     }
 
-    auto set_name(const std::string& name) -> void
+    auto set_name(const std::string& name) -> void override
     {
         std::lock_guard<std::mutex> lock(_lock);
         if(_started.load() && (!_thread || !_thread->joinable())) {
@@ -274,7 +274,7 @@ public:
         apply_native_name(_thread->native_handle(), name);
     }
 
-    auto get_name() const noexcept -> const std::string&
+    auto get_name() const noexcept -> const std::string& override
     {
         return _name;
     }
@@ -288,6 +288,10 @@ public:
 
 auto Thread::__create() noexcept -> std::shared_ptr<Thread>
 {
+    // Suppression baseline (COMMO-98): make_shared cannot carry the custom deleter that joins the
+    // thread before delete; this noexcept factory treats allocation failure (OOM) as fatal.
+    // Release condition: remove when the noexcept factory / OOM-fatal contract is revisited.
+    // NOLINTNEXTLINE(bugprone-unhandled-exception-at-new): custom deleter needs join before delete; OOM is fatal
     auto t = std::shared_ptr<Thread>(new detail::ThreadDetail, [](detail::ThreadDetail* obj) {
         obj->join();
         delete obj;

@@ -31,6 +31,8 @@ SOFTWARE.
 #include <asio/strand.hpp>
 #include <asio/post.hpp>
 
+#include <cstddef>
+#include <deque>
 #include <shared_mutex>
 #include <mutex>
 #include <atomic>
@@ -47,13 +49,36 @@ namespace common::asio
 class COMMON_LIB_API TcpTransport : public communication::EventTransport,
                                     public std::enable_shared_from_this<TcpTransport>
 {
+public:
+    /// @brief Maximum number of publishes buffered while a connection is in progress (COMMO-88).
+    /// Publishes beyond this limit are dropped with a warning log.
+    static constexpr std::size_t kMaxPendingPublishes = 1024;
+
 private:
+    enum class State : uint8_t
+    {
+        Disconnected,
+        Connecting,
+        Connected,
+    };
+
     const communication::Connection _conn;
     const uint16_t _topic;
 
     std::shared_ptr<AsyncTcpSocket> _socket;
-    std::atomic<bool> _connected{false};
+    std::atomic<State> _state{State::Disconnected};
     ::asio::strand<::asio::io_context::executor_type> _strand;
+    /// Publishes issued after connect() while the connection is in progress. Strand-only.
+    std::deque<Bytes> _pendingPublishes;
+
+    /// @brief Sends one DATA frame to the broker. Must be called on the strand.
+    auto sendData(const Bytes& payload) -> void;
+
+    /// @brief Sends buffered publishes in order after the connection completes. Must be called on the strand.
+    auto flushPending() -> void;
+
+    /// @brief Drops buffered publishes with a log. Must be called on the strand.
+    auto discardPending(const char* reason) -> void;
 
 public:
     explicit TcpTransport(const communication::Connection& conn, uint16_t topic)
@@ -64,6 +89,8 @@ public:
 
     /**
      * @brief Opens a socket and asynchronously connects to the broker.
+     * @note Publishes issued while the connection is in progress are buffered
+     *       (up to @c kMaxPendingPublishes) and flushed once connected.
      * @note Aborts in STRICT_MODE if socket already exists (already connected).
      */
     auto connect() -> void override;
@@ -73,14 +100,17 @@ public:
 
     /**
      * @brief Posts a disconnect task to the strand.
-     * @note Non-blocking. The socket is closed and reset inside the strand executor.
+     * @note Non-blocking. The socket is closed and reset inside the strand executor, and any
+     *       buffered publishes are discarded.
      */
     auto disconnect() -> void override;
 
     /**
      * @brief Posts a DATA frame send to the strand.
      * @param payload Serialized event payload bytes.
-     * @note Silently dropped if @c _connected is false when the strand task runs.
+     * @note Silently dropped if called before connect() or after disconnect(). If the connection
+     *       is still in progress, the payload is buffered and sent once connected; payloads beyond
+     *       @c kMaxPendingPublishes are dropped with a warning log.
      */
     auto publish(const Bytes& payload) -> void override;
 

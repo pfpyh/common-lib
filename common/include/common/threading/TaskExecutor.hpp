@@ -33,6 +33,7 @@ SOFTWARE.
 #include "common/container/WorkQueue.hpp"
 
 #include <iostream>
+#include <mutex>
 #include <vector>
 
 namespace common::threading
@@ -52,6 +53,7 @@ class TaskExecutor final : public NonCopyable, public Factory<TaskExecutor>
 private:
     std::atomic<bool> _running{false};
     std::atomic<uint32_t> _index{0};
+    std::mutex _stopLock; // Serializes stop() so repeated/concurrent calls are idempotent.
 
     std::vector<std::tuple<std::future<void>, std::shared_ptr<Thread>>> _workers;
     std::vector<std::shared_ptr<WorkQueue>> _queues;
@@ -136,6 +138,8 @@ public:
      * 
      * Distributes the task to one of the worker threads using round-robin scheduling.
      * The task is added to a work queue and will be executed by an available worker thread.
+     * After stop() the target queues are closed, so the task is not executed and the
+     * returned future is ready with std::future_errc::broken_promise.
      */
     template <typename ReturnType>
     auto load(std::function<ReturnType()>&& task) noexcept -> std::future<ReturnType>
@@ -147,23 +151,43 @@ public:
     /**
      * @brief Stops all worker threads and waits for them to complete
      * 
-     * Sets the running flag to false, finalizes all work queues to wake up
-     * waiting threads, and waits for all worker threads to complete their
-     * current tasks and terminate.
+     * Sets the running flag to false, finalizes every work queue first so all
+     * waiting workers are woken before any one worker is joined, then waits for
+     * all worker threads to complete their current tasks and terminate.
+     * After the workers have joined, every task still left in the queues (queued before
+     * stop() but never picked up by a worker) is discarded so its future becomes ready
+     * with std::future_errc::broken_promise immediately, without waiting for the
+     * TaskExecutor to be destroyed (COMMO-101). A task a worker already took is always
+     * executed to completion.
+     * Idempotent: repeated or concurrent calls are safe and only join once.
      */
     auto stop() noexcept -> void
     {
+        std::lock_guard<std::mutex> stopLock(_stopLock);
         if(!_running.load()) {
             return;
         }
 
         _running.store(false);
-        const auto threadCount = _workers.size();
-        for(size_t i = 0; i < threadCount; ++i) {
-            _queues[i]->finalize();
-            std::get<0>(_workers[i]).wait();
+        // Close every queue before waiting for any worker (COMMO-100): finalizing queue i
+        // and joining worker i first would leave the remaining workers waiting on queues
+        // whose closed flag is not set yet.
+        for(auto& queue : _queues) {
+            queue->finalize();
+        }
+
+        for(auto& worker : _workers) {
+            std::get<0>(worker).wait();
         }
         _workers.clear();
+
+        // Every queue is closed and all workers have exited, so nothing can pop or enqueue
+        // anymore. Discard the tasks that were queued before finalize() but never picked up
+        // (COMMO-101): destroying them makes their futures ready with broken_promise right
+        // away instead of waiting for this TaskExecutor to be destroyed.
+        for(auto& queue : _queues) {
+            queue->clear();
+        }
     }
 };
 } // namespace common::threading

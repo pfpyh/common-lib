@@ -28,9 +28,11 @@ SOFTWARE.
 #include "common/asio/AsyncUdp.hpp"
 
 #include "test_Port.hpp"
+#include "test_StdoutCapture.hpp"
 
 #include <atomic>
 #include <chrono>
+#include <future>
 #include <numeric>
 #include <thread>
 
@@ -413,5 +415,62 @@ TEST_F(test_AsyncUdp, close_inside_receive_callback_stops_loop_without_error)
     EXPECT_EQ(errorCount->load(), 0);
 
     client->close();
+}
+
+// COMMO-96: a bind failure (port already in use) must not escape the
+// noexcept open() as an exception (std::terminate). The error is logged
+// with LogError and the socket is left closed.
+TEST_F(test_AsyncUdp, open_bind_failure_reports_error_and_stays_closed)
+{
+    const auto port = test_util::findFreeUdpPort();
+    // Same wildcard endpoint open() binds (0.0.0.0:port).
+    const auto endpoint = ::asio::ip::udp::endpoint(::asio::ip::udp::v4(), port);
+
+    // Occupy the port so open()'s bind fails. A plain socket is enough on
+    // Linux; on Windows SO_REUSEADDR lets a later bind to the same port
+    // succeed, so the blocker has to use SO_EXCLUSIVEADDRUSE there.
+    ::asio::ip::udp::socket blocker(IOContext::get_instance()->get_context(), endpoint.protocol());
+#if defined(WIN32)
+    const BOOL exclusive = TRUE;
+    ASSERT_EQ(::setsockopt(blocker.native_handle(), SOL_SOCKET, SO_EXCLUSIVEADDRUSE,
+                  reinterpret_cast<const char*>(&exclusive), static_cast<int>(sizeof(exclusive))),
+        0);
+#endif
+    blocker.bind(endpoint);
+
+    auto socket = AsyncUdpSocket::create(makeConn(port));
+
+    test_util::StdoutCapture capture;
+    socket->open();
+    const auto log = capture.stop();
+
+    EXPECT_NE(log.find("AsyncUdp open failed"), std::string::npos) << log;
+    EXPECT_NE(log.find(std::to_string(port)), std::string::npos) << log;
+
+    // The failed socket is left closed: send() reports bad_descriptor
+    // instead of sending.
+    auto errorPromise = std::make_shared<std::promise<::asio::error_code>>();
+    auto errorFuture = errorPromise->get_future();
+    auto errorSet = std::make_shared<std::atomic<bool>>(false);
+    auto sendCount = std::make_shared<std::atomic<int>>(0);
+    socket->send(
+        makeConn(port), {0x01}, [sendCount](size_t) { sendCount->fetch_add(1); },
+        [errorPromise, errorSet](const ::asio::error_code& ec) {
+            if(!errorSet->exchange(true)) {
+                errorPromise->set_value(ec);
+            }
+        });
+
+    ASSERT_EQ(errorFuture.wait_for(std::chrono::seconds(2)), std::future_status::ready);
+    // Compare the value only: on Windows the library (DLL) and this executable
+    // each hold their own asio error category instance, so error_code == enum
+    // compares different category addresses even for the same error.
+    const auto sendEc = errorFuture.get();
+    EXPECT_EQ(sendEc.value(), static_cast<int>(::asio::error::bad_descriptor)) << sendEc.message();
+    EXPECT_EQ(sendCount->load(), 0);
+
+    ::asio::error_code closeEc;
+    blocker.close(closeEc);
+    socket->close();
 }
 } // namespace common::asio::test

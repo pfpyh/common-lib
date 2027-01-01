@@ -1,7 +1,8 @@
-# Report-only configuration (COMMO-67). Not enforced in CI yet.
+# Blocking gate configuration (COMMO-90): warnings are errors, and the CI
+# clang-tidy job fails on a non-zero exit. Keep local runs consistent with CI.
 Checks: >
   clang-analyzer-*,
   bugprone-*,
   -bugprone-easily-swappable-parameters
-WarningsAsErrors: ''
+WarningsAsErrors: '*'
 HeaderFilterRegex: '^(?!.*extern/).*'

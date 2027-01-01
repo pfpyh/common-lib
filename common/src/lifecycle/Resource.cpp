@@ -48,7 +48,7 @@ auto ResourceManager::audit() -> void
 }
 
 template <>
-Resource<threading::Thread>::~Resource()
+Resource<threading::Thread>::~Resource() noexcept
 {
     release();
 }
@@ -56,8 +56,12 @@ Resource<threading::Thread>::~Resource()
 template <>
 auto Resource<threading::Thread>::track(std::shared_ptr<threading::Thread> t) noexcept -> void
 {
+    if(!_manager) {
+        _manager = ResourceManager::get_instance();
+    }
     _resource = t;
-    ResourceManager::get_instance()->track(this);
+    _manager->track(this);
+    _tracked = true;
 }
 
 template <>
